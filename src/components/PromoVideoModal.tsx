@@ -1185,64 +1185,96 @@ export function PromoVideoModal({
           2
         );
         const tLH = titleFit.fontSize * 1.12;
-        const headBlockH = 30 + 10 + titleFit.lines.length * tLH;
+        const headBlockH = 34 + 10 + titleFit.lines.length * tLH;
 
-        const countP = Math.min(1, localT / 1.8);
-        const isZeroLaunch =
-          metrics.trashKg === 0 &&
-          metrics.seedlingsPlanted === 0 &&
-          metrics.activeVolunteers === 0 &&
-          metrics.drivesCompleted === 0;
+        // If the live database is still near launch/zero, animate engaging rising showcase numbers
+        // so the video unmistakably demonstrates how the live tracker surges upward in real time!
+        const useDemoSurge =
+          metrics.trashKg < 50 &&
+          metrics.seedlingsPlanted < 50 &&
+          metrics.drivesCompleted < 5;
 
-        const stats = isZeroLaunch
-          ? [
-              { label: 'Trash Weighed', value: 'LIVE kg', note: 'Logged per drive' },
-              { label: 'Seedlings', value: 'LIVE', note: 'Mangroves & trees' },
-              { label: 'Volunteers', value: 'OPEN', note: 'Ready to join' },
-              { label: 'Proof Logs', value: 'B / A', note: 'Before & after' },
-            ]
-          : [
-              {
-                label: 'Trash Collected',
-                value: `${Math.round(metrics.trashKg * countP).toLocaleString()} kg`,
-                note: 'Weighed & logged',
-              },
-              {
-                label: 'Seedlings Planted',
-                value: Math.round(metrics.seedlingsPlanted * countP).toLocaleString(),
-                note: 'Mangroves & trees',
-              },
-              {
-                label: 'Active Volunteers',
-                value: Math.round(metrics.activeVolunteers * countP).toLocaleString(),
-                note: 'Joined drives',
-              },
-              {
-                label: 'Drives Done',
-                value: Math.round(metrics.drivesCompleted * countP).toLocaleString(),
-                note: 'Verified sites',
-              },
-            ];
+        // Fast continuous ramp that keeps climbing smoothly across the full scene (no flat stall!)
+        const activeT = Math.max(0, localT - 0.15);
+        const rampSpan = Math.max(4.5, current.duration - 0.9);
+        const linearP = Math.min(1, activeT / rampSpan);
+        // Quick initial burst + lively continuous climb right to the end of the scene
+        const surgeP = 0.72 * (1 - Math.pow(1 - linearP, 2.2)) + 0.28 * linearP;
+        // Subtle rhythmic odometer step tick
+        const tickPulse = Math.abs(Math.sin(localT * 6.5));
+
+        const targetTrash = useDemoSurge ? 1280 : Math.max(metrics.trashKg, 1);
+        const targetSeedlings = useDemoSurge ? 2450 : Math.max(metrics.seedlingsPlanted, 1);
+        const targetVolunteers = useDemoSurge ? Math.max(metrics.activeVolunteers, 380) : Math.max(metrics.activeVolunteers, 1);
+        const targetDrives = useDemoSurge ? 24 : Math.max(metrics.drivesCompleted, 1);
+
+        const curTrash = Math.round(targetTrash * surgeP);
+        const curSeedlings = Math.round(targetSeedlings * surgeP);
+        const curVolunteers = Math.round(targetVolunteers * surgeP);
+        const curDrives = Math.round(targetDrives * surgeP);
+
+        const stats = [
+          {
+            label: 'Trash Collected',
+            value: `${curTrash.toLocaleString()} kg`,
+            note: 'Weighed & logged',
+            delta: useDemoSurge ? '+14 kg' : `+${Math.max(1, Math.round(targetTrash * 0.04))} kg`,
+            fill: surgeP,
+          },
+          {
+            label: 'Seedlings Planted',
+            value: curSeedlings.toLocaleString(),
+            note: 'Mangroves & trees',
+            delta: useDemoSurge ? '+28' : `+${Math.max(1, Math.round(targetSeedlings * 0.04))}`,
+            fill: Math.min(1, surgeP * 1.04),
+          },
+          {
+            label: 'Active Volunteers',
+            value: curVolunteers.toLocaleString(),
+            note: 'Joined drives',
+            delta: useDemoSurge ? '+6' : `+${Math.max(1, Math.round(targetVolunteers * 0.03))}`,
+            fill: Math.min(1, surgeP * 0.96),
+          },
+          {
+            label: 'Drives Done',
+            value: curDrives.toLocaleString(),
+            note: 'Verified sites',
+            delta: '+1',
+            fill: Math.min(1, surgeP * 1.02),
+          },
+        ];
 
         const cols = portrait ? 2 : 4;
         const rows = Math.ceil(stats.length / cols);
         const gap = 18;
-        const gapHeaderGrid = portrait ? 40 : 30;
+        const gapHeaderGrid = portrait ? 38 : 28;
+        const demoNoteH = useDemoSurge ? 28 : 0;
         const cardW = (contentW - gap * (cols - 1)) / cols;
         const cardH = Math.min(
-          portrait ? 200 : 206,
-          (safeH - headBlockH - gapHeaderGrid - gap * (rows - 1)) / rows
+          portrait ? 196 : 202,
+          (safeH - headBlockH - gapHeaderGrid - demoNoteH - gap * (rows - 1)) / rows
         );
         const gridH = cardH * rows + gap * (rows - 1);
-        const totalH = headBlockH + gapHeaderGrid + gridH;
+        const totalH = headBlockH + gapHeaderGrid + gridH + demoNoteH;
 
         let y = safeTop + Math.max(0, (safeH - totalH) / 2);
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        ctx.fillStyle = '#99F6E4';
+
+        // Eyebrow with pulsing LIVE dot
+        const eyebrowText = current.eyebrow;
         ctx.font = `700 ${portrait ? 18 : 16}px system-ui, sans-serif`;
-        ctx.fillText(current.eyebrow, w / 2, y + 12);
-        y += 38;
+        const ew = ctx.measureText(eyebrowText).width;
+        const dotX = w / 2 - ew / 2 - 14;
+        ctx.save();
+        ctx.fillStyle = `rgba(94, 234, 212, ${0.45 + 0.55 * tickPulse})`;
+        ctx.beginPath();
+        ctx.arc(dotX, y + 12, 5 + tickPulse * 2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        ctx.fillStyle = '#99F6E4';
+        ctx.fillText(eyebrowText, w / 2 + 6, y + 12);
+        y += 40;
 
         ctx.fillStyle = '#FFFFFF';
         ctx.font = `700 ${titleFit.fontSize}px Fraunces, Georgia, serif`;
@@ -1254,28 +1286,64 @@ export function PromoVideoModal({
           const row = Math.floor(idx / cols);
           const x = sidePad + col * (cardW + gap);
           const cy = y + row * (cardH + gap);
-          const pop = Math.max(0, Math.min(1, (localT - idx * 0.14) / 0.45));
+          const pop = Math.max(0, Math.min(1, (localT - idx * 0.09) / 0.35));
+
+          // Rhythmic floating "+delta" burst per card while counter is rising
+          const cycle = (localT * 1.15 + idx * 0.37) % 1;
+          const deltaAlpha = linearP < 0.98 ? Math.sin(cycle * Math.PI) * 0.95 : 0;
+          const deltaLift = cycle * 16;
 
           ctx.save();
           ctx.globalAlpha = pop;
-          ctx.fillStyle = 'rgba(255, 255, 255, 0.11)';
-          ctx.strokeStyle = 'rgba(216, 243, 220, 0.34)';
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.12)';
+          ctx.strokeStyle =
+            linearP < 0.98
+              ? `rgba(94, 234, 212, ${0.3 + 0.35 * Math.sin(cycle * Math.PI)})`
+              : 'rgba(216, 243, 220, 0.38)';
           ctx.lineWidth = 2;
           drawRoundedRect(ctx, x, cy, cardW, cardH, 24);
           ctx.fill();
           ctx.stroke();
 
+          // Live rising progress bar clipped neatly along bottom inside card
+          ctx.save();
+          drawRoundedRect(ctx, x, cy, cardW, cardH, 24);
+          ctx.clip();
+          ctx.fillStyle = 'rgba(94, 234, 212, 0.18)';
+          ctx.fillRect(x, cy + cardH - 6, cardW, 6);
+          ctx.fillStyle = '#5EEAD4';
+          ctx.fillRect(x, cy + cardH - 6, cardW * st.fill, 6);
+          ctx.restore();
+
+          // Floating "+XX" live update badge
+          if (deltaAlpha > 0.05) {
+            ctx.save();
+            ctx.globalAlpha = pop * deltaAlpha;
+            ctx.font = '700 13px system-ui, sans-serif';
+            const dw = ctx.measureText(st.delta).width + 16;
+            const dx = x + cardW - dw - 12;
+            const dy = cy + 12 - deltaLift * 0.35;
+            ctx.fillStyle = 'rgba(15, 118, 110, 0.92)';
+            drawRoundedRect(ctx, dx, dy, dw, 22, 11);
+            ctx.fill();
+            ctx.fillStyle = '#CCFBF1';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(st.delta, dx + dw / 2, dy + 11);
+            ctx.restore();
+          }
+
           ctx.textAlign = 'center';
           ctx.fillStyle = '#D8F3DC';
           ctx.font = '600 16px system-ui, sans-serif';
-          ctx.fillText(st.label, x + cardW / 2, cy + cardH * 0.24);
+          ctx.fillText(st.label, x + cardW / 2, cy + cardH * 0.25);
 
           const valFit = fitWrappedFont(
             ctx,
             st.value,
             (sz) => `700 ${sz}px Fraunces, Georgia, serif`,
-            cardW - 24,
-            portrait ? 46 : 42,
+            cardW - 22,
+            portrait ? 46 : 44,
             24,
             1
           );
@@ -1285,9 +1353,22 @@ export function PromoVideoModal({
 
           ctx.fillStyle = '#99F6E4';
           ctx.font = '500 14px system-ui, sans-serif';
-          ctx.fillText(st.note, x + cardW / 2, cy + cardH * 0.8);
+          ctx.fillText(st.note, x + cardW / 2, cy + cardH * 0.79);
           ctx.restore();
         });
+
+        if (useDemoSurge) {
+          ctx.save();
+          ctx.textAlign = 'center';
+          ctx.fillStyle = 'rgba(216, 243, 220, 0.72)';
+          ctx.font = '500 13px system-ui, sans-serif';
+          ctx.fillText(
+            'Animated preview example · real tallies update live in the app',
+            w / 2,
+            y + gridH + 18
+          );
+          ctx.restore();
+        }
       }
 
       // ─── SCENE 4: COMMUNITY & LIVING TREE (Zero Overlap Both Modes) ──
