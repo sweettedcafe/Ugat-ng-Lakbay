@@ -333,30 +333,69 @@ export function VolunteerProfileModal({
 
       {/* Full-Size Profile Picture Lightbox */}
       {avatarLightboxOpen && profile.avatarUrl && (
-        <div
-          className="fixed inset-0 z-[80] bg-slate-950/90 backdrop-blur-sm flex flex-col items-center justify-center p-4 animate-modal-enter"
-          role="dialog"
-          aria-modal="true"
-          aria-label={`Full profile picture of ${profile.fullName}`}
-          onClick={() => setAvatarLightboxOpen(false)}
-        >
-          <button
-            type="button"
-            aria-label="Close full profile picture"
-            onClick={() => setAvatarLightboxOpen(false)}
-            className="absolute top-4 right-4 w-11 h-11 rounded-full bg-white/15 hover:bg-white/25 text-white inline-flex items-center justify-center cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
-          <img
-            src={profile.avatarUrl}
-            alt={profile.fullName}
-            onClick={(e) => e.stopPropagation()}
-            className="max-w-[92vw] max-h-[80vh] rounded-3xl object-contain shadow-2xl border border-white/10"
-          />
-          <p className="mt-4 text-sm font-semibold text-white/90">{profile.fullName}</p>
-        </div>
+        <AvatarLightbox
+          src={profile.avatarUrl}
+          alt={profile.fullName}
+          onClose={() => setAvatarLightboxOpen(false)}
+        />
       )}
     </>
+  );
+}
+
+function getHighResAvatarUrl(url: string): string {
+  if (/googleusercontent\.com/i.test(url)) {
+    if (/=s\d+(-c)?/i.test(url)) {
+      return url.replace(/=s\d+(-c)?/i, '=s800-c');
+    }
+    if (!url.includes('=')) {
+      return `${url}=s800-c`;
+    }
+  }
+  return url;
+}
+
+function AvatarLightbox({
+  src,
+  alt,
+  onClose,
+}: {
+  src: string;
+  alt: string;
+  onClose: () => void;
+}) {
+  const [zoomed, setZoomed] = useState(false);
+  const highResSrc = getHighResAvatarUrl(src);
+
+  return (
+    <div
+      className="fixed inset-0 z-[80] bg-slate-950/92 backdrop-blur-sm flex items-center justify-center p-4 overflow-auto animate-modal-enter"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Profile picture preview"
+      onClick={onClose}
+    >
+      <button
+        type="button"
+        aria-label="Close full profile picture"
+        onClick={onClose}
+        className="fixed top-4 right-4 z-10 w-11 h-11 rounded-full bg-white/15 hover:bg-white/25 text-white inline-flex items-center justify-center cursor-pointer"
+      >
+        <X className="w-5 h-5" />
+      </button>
+      <img
+        src={highResSrc}
+        alt={alt}
+        onClick={(e) => {
+          e.stopPropagation();
+          setZoomed((prev) => !prev);
+        }}
+        className={`rounded-3xl object-contain shadow-2xl border border-white/10 transition-transform duration-300 ${
+          zoomed
+            ? 'w-[min(90vw,520px)] h-[min(80vh,520px)] scale-150 cursor-zoom-out'
+            : 'w-[min(86vw,500px)] h-[min(78vh,500px)] cursor-zoom-in'
+        }`}
+      />
+    </div>
   );
 }
