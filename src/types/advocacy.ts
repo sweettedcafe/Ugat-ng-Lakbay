@@ -210,10 +210,32 @@ export interface CommunityReaction {
 export interface CommunityComment {
   id: string;
   postId: string;
+  parentCommentId: string | null;
   authorId: string;
   authorName: string;
   authorAvatarUrl: string | null;
   authorRole: UserRole;
   body: string;
   createdAt: string;
+}
+
+export interface CommunityCommentReaction {
+  id: string;
+  commentId: string;
+  userId: string;
+  reactionType: CommunityReactionType;
+  createdAt: string;
+}
+
+export interface PublicVolunteerProfile {
+  id: string;
+  fullName: string;
+  bio: string;
+  municipality: string;
+  barangay: string;
+  avatarUrl: string | null;
+  role: UserRole;
+  totalTrashKg: number;
+  totalSeedlingsPlanted: number;
+  createdAt?: string;
 }

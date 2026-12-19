@@ -14,6 +14,7 @@ import {
   ChatMessage,
   ChatRoom,
   CommunityComment,
+  CommunityCommentReaction,
   CommunityPost,
   CommunityReaction,
   CommunityReactionType,
@@ -24,6 +25,7 @@ import {
   ImpactMetrics,
   PartnerInquiry,
   PartnerInquiryStatus,
+  PublicVolunteerProfile,
   ResetAppDataOptions,
   RsvpRecord,
   SiteSettings,
@@ -48,6 +50,7 @@ const STORAGE_KEYS = {
   communityPosts: 'ugat_community_posts_v1',
   communityReactions: 'ugat_community_reactions_v1',
   communityComments: 'ugat_community_comments_v1',
+  communityCommentReactions: 'ugat_community_comment_reactions_v1',
 } as const;
 
 function readStorage<T>(key: string, fallback: T): T {
@@ -235,6 +238,10 @@ export function useAdvocacyStore(
   const [communityComments, setCommunityComments] = useState<CommunityComment[]>(() =>
     readStorage(STORAGE_KEYS.communityComments, [])
   );
+  const [communityCommentReactions, setCommunityCommentReactions] = useState<
+    CommunityCommentReaction[]
+  >(() => readStorage(STORAGE_KEYS.communityCommentReactions, []));
+  const [publicProfiles, setPublicProfiles] = useState<PublicVolunteerProfile[]>([]);
 
   const alertCallbackRef = useRef(onRealtimeAlert);
   alertCallbackRef.current = onRealtimeAlert;
@@ -255,6 +262,10 @@ export function useAdvocacyStore(
   useEffect(() => writeStorage(STORAGE_KEYS.communityPosts, communityPosts), [communityPosts]);
   useEffect(() => writeStorage(STORAGE_KEYS.communityReactions, communityReactions), [communityReactions]);
   useEffect(() => writeStorage(STORAGE_KEYS.communityComments, communityComments), [communityComments]);
+  useEffect(
+    () => writeStorage(STORAGE_KEYS.communityCommentReactions, communityCommentReactions),
+    [communityCommentReactions]
+  );
 
   const mapProfile = (row: Record<string, any>): UserProfile => ({
     id: row.id,
@@ -273,17 +284,29 @@ export function useAdvocacyStore(
     const client = supabase;
     if (!isSupabaseConfigured || !client) return;
 
-    const [settingsRes, eventsRes, rsvpsRes, logsRes, notifsRes, cPostsRes, cReactsRes, cCommentsRes] =
-      await Promise.all([
-        client.from('site_settings').select('*').eq('id', 1).maybeSingle(),
-        client.from('events').select('*').order('event_date', { ascending: true }),
-        client.from('rsvps').select('*').order('created_at', { ascending: false }),
-        client.from('impact_logs').select('*').order('created_at', { ascending: false }).limit(20),
-        client.from('notifications').select('*').order('created_at', { ascending: false }).limit(30),
-        client.from('community_posts').select('*').order('created_at', { ascending: false }).limit(100),
-        client.from('community_post_reactions').select('*'),
-        client.from('community_comments').select('*').order('created_at', { ascending: true }).limit(500),
-      ]);
+    const [
+      settingsRes,
+      eventsRes,
+      rsvpsRes,
+      logsRes,
+      notifsRes,
+      cPostsRes,
+      cReactsRes,
+      cCommentsRes,
+      cCommentReactsRes,
+      publicProfilesRes,
+    ] = await Promise.all([
+      client.from('site_settings').select('*').eq('id', 1).maybeSingle(),
+      client.from('events').select('*').order('event_date', { ascending: true }),
+      client.from('rsvps').select('*').order('created_at', { ascending: false }),
+      client.from('impact_logs').select('*').order('created_at', { ascending: false }).limit(20),
+      client.from('notifications').select('*').order('created_at', { ascending: false }).limit(30),
+      client.from('community_posts').select('*').order('created_at', { ascending: false }).limit(200),
+      client.from('community_post_reactions').select('*'),
+      client.from('community_comments').select('*').order('created_at', { ascending: true }).limit(1000),
+      client.from('community_comment_reactions').select('*'),
+      client.rpc('get_public_profiles'),
+    ]);
 
     if (settingsRes.data) {
       const d = settingsRes.data;
@@ -462,12 +485,44 @@ export function useAdvocacyStore(
         cCommentsRes.data.map((c: Record<string, any>) => ({
           id: c.id,
           postId: c.post_id,
+          parentCommentId: c.parent_comment_id ?? null,
           authorId: c.author_id,
           authorName: c.author_name || 'Eco-Volunteer',
           authorAvatarUrl: c.author_avatar_url ?? null,
           authorRole: c.author_role === 'admin' ? 'admin' : 'volunteer_organizer',
           body: c.body || '',
           createdAt: c.created_at,
+        }))
+      );
+    }
+
+    if (cCommentReactsRes.data && !cCommentReactsRes.error) {
+      setCommunityCommentReactions(
+        cCommentReactsRes.data
+          .filter((r: Record<string, any>) => r.reaction_type === 'tree' || r.reaction_type === 'water')
+          .map((r: Record<string, any>) => ({
+            id: r.id,
+            commentId: r.comment_id,
+            userId: r.user_id,
+            reactionType: r.reaction_type as CommunityReactionType,
+            createdAt: r.created_at,
+          }))
+      );
+    }
+
+    if (Array.isArray(publicProfilesRes.data) && !publicProfilesRes.error) {
+      setPublicProfiles(
+        publicProfilesRes.data.map((p: Record<string, any>) => ({
+          id: p.id,
+          fullName: p.full_name || 'Eco-Volunteer',
+          bio: p.bio || '',
+          municipality: p.municipality || 'Ilocos Sur',
+          barangay: p.barangay || '',
+          avatarUrl: isSafeImageSrc(p.avatar_url) ? p.avatar_url : null,
+          role: p.role === 'admin' ? 'admin' : 'volunteer_organizer',
+          totalTrashKg: Number(p.total_trash_kg ?? 0),
+          totalSeedlingsPlanted: Number(p.total_seedlings_planted ?? 0),
+          createdAt: p.created_at || undefined,
         }))
       );
     }
@@ -749,6 +804,15 @@ export function useAdvocacyStore(
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'community_comments' },
+        () => {
+          client.auth.getSession().then(({ data }) => {
+            loadSupabaseData(data.session?.user?.id ?? null);
+          });
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'community_comment_reactions' },
         () => {
           client.auth.getSession().then(({ data }) => {
             loadSupabaseData(data.session?.user?.id ?? null);
@@ -1809,12 +1873,18 @@ export function useAdvocacyStore(
         if (error) return false;
       }
 
+      const deletedCommentIds = new Set(
+        communityComments.filter((c) => c.postId === postId).map((c) => c.id)
+      );
       setCommunityPosts((prev) => prev.filter((p) => p.id !== postId));
       setCommunityReactions((prev) => prev.filter((r) => r.postId !== postId));
       setCommunityComments((prev) => prev.filter((c) => c.postId !== postId));
+      setCommunityCommentReactions((prev) =>
+        prev.filter((r) => !deletedCommentIds.has(r.commentId))
+      );
       return true;
     },
-    [currentUser, communityPosts]
+    [currentUser, communityPosts, communityComments]
   );
 
   const toggleCommunityReaction = useCallback(
@@ -1889,7 +1959,11 @@ export function useAdvocacyStore(
   );
 
   const addCommunityComment = useCallback(
-    async (postId: string, body: string): Promise<CommunityComment | null> => {
+    async (
+      postId: string,
+      body: string,
+      parentCommentId: string | null = null
+    ): Promise<CommunityComment | null> => {
       if (!currentUser) return null;
       const trimmed = body.trim().slice(0, 800);
       if (!trimmed) return null;
@@ -1899,6 +1973,7 @@ export function useAdvocacyStore(
           .from('community_comments')
           .insert({
             post_id: postId,
+            parent_comment_id: parentCommentId,
             author_id: currentUser.id,
             author_name: currentUser.fullName || currentUser.email,
             author_avatar_url: currentUser.avatarUrl,
@@ -1912,6 +1987,7 @@ export function useAdvocacyStore(
         const saved: CommunityComment = {
           id: data.id,
           postId: data.post_id,
+          parentCommentId: data.parent_comment_id ?? parentCommentId ?? null,
           authorId: data.author_id,
           authorName: data.author_name || currentUser.fullName,
           authorAvatarUrl: data.author_avatar_url ?? null,
@@ -1926,8 +2002,9 @@ export function useAdvocacyStore(
       }
 
       const localComment: CommunityComment = {
-        id: `ccom-${Date.now()}`,
+        id: `ccom-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
         postId,
+        parentCommentId: parentCommentId ?? null,
         authorId: currentUser.id,
         authorName: currentUser.fullName,
         authorAvatarUrl: currentUser.avatarUrl,
@@ -1952,10 +2029,87 @@ export function useAdvocacyStore(
         const { error } = await supabase.from('community_comments').delete().eq('id', commentId);
         if (error) return false;
       }
-      setCommunityComments((prev) => prev.filter((c) => c.id !== commentId));
+      const removedIds = new Set(
+        communityComments
+          .filter((c) => c.id === commentId || c.parentCommentId === commentId)
+          .map((c) => c.id)
+      );
+      setCommunityComments((prev) => prev.filter((c) => !removedIds.has(c.id)));
+      setCommunityCommentReactions((prev) => prev.filter((r) => !removedIds.has(r.commentId)));
       return true;
     },
     [currentUser, communityComments]
+  );
+
+  const toggleCommunityCommentReaction = useCallback(
+    async (commentId: string, reactionType: CommunityReactionType): Promise<boolean> => {
+      if (!currentUser) return false;
+
+      const existing = communityCommentReactions.find(
+        (r) =>
+          r.commentId === commentId &&
+          r.userId === currentUser.id &&
+          r.reactionType === reactionType
+      );
+
+      if (existing) {
+        setCommunityCommentReactions((prev) => prev.filter((r) => r.id !== existing.id));
+        if (isSupabaseConfigured && supabase) {
+          const { error } = await supabase
+            .from('community_comment_reactions')
+            .delete()
+            .eq('comment_id', commentId)
+            .eq('user_id', currentUser.id)
+            .eq('reaction_type', reactionType);
+          if (error) {
+            setCommunityCommentReactions((prev) => [...prev, existing]);
+            return false;
+          }
+        }
+        return true;
+      }
+
+      const optimistic: CommunityCommentReaction = {
+        id: `ccreact-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        commentId,
+        userId: currentUser.id,
+        reactionType,
+        createdAt: new Date().toISOString(),
+      };
+      setCommunityCommentReactions((prev) => [...prev, optimistic]);
+
+      if (isSupabaseConfigured && supabase) {
+        const { data, error } = await supabase
+          .from('community_comment_reactions')
+          .insert({
+            comment_id: commentId,
+            user_id: currentUser.id,
+            reaction_type: reactionType,
+          })
+          .select('*')
+          .single();
+
+        if (error || !data) {
+          setCommunityCommentReactions((prev) => prev.filter((r) => r.id !== optimistic.id));
+          return false;
+        }
+        setCommunityCommentReactions((prev) =>
+          prev.map((r) =>
+            r.id === optimistic.id
+              ? {
+                  id: data.id,
+                  commentId: data.comment_id,
+                  userId: data.user_id,
+                  reactionType: data.reaction_type as CommunityReactionType,
+                  createdAt: data.created_at,
+                }
+              : r
+          )
+        );
+      }
+      return true;
+    },
+    [currentUser, communityCommentReactions]
   );
 
   const newInquiriesCount = useMemo(
@@ -1981,6 +2135,8 @@ export function useAdvocacyStore(
     communityPosts,
     communityReactions,
     communityComments,
+    communityCommentReactions,
+    publicProfiles,
     isSupabaseConfigured,
     signInWithGoogle,
     signOut,
@@ -2005,5 +2161,6 @@ export function useAdvocacyStore(
     toggleCommunityReaction,
     addCommunityComment,
     deleteCommunityComment,
+    toggleCommunityCommentReaction,
   };
 }

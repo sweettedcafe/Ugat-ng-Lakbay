@@ -11,7 +11,7 @@ import { HeroSection } from './components/HeroSection';
 import { IlocosSurMapSection } from './components/IlocosSurMapSection';
 import { ImpactDashboard } from './components/ImpactDashboard';
 import { ImpactSitesSection } from './components/ImpactSitesSection';
-import { Navbar } from './components/Navbar';
+import { Navbar, AppPage } from './components/Navbar';
 import { OrganizerManagerModal } from './components/OrganizerManagerModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PartnerModal } from './components/PartnerModal';
@@ -20,15 +20,27 @@ import { InstallAppBanner, PWAInstallButton } from './components/PWAInstallButto
 import { QuickImpactModal } from './components/QuickImpactModal';
 import { RsvpModal } from './components/RsvpModal';
 import { ShareDriveModal } from './components/ShareDriveModal';
+import { VolunteerProfileModal } from './components/VolunteerProfileModal';
 import { IMPACT_SITES } from './data/seedData';
 import { useAdvocacyStore } from './hooks/useAdvocacyStore';
 import {
   BroadcastNotification,
   DriveEvent,
   PartnerInquiry,
+  PublicVolunteerProfile,
   ResetAppDataOptions,
   RsvpRecord,
 } from './types/advocacy';
+
+function readInitialPage(): AppPage {
+  if (typeof window === 'undefined') return 'home';
+  const path = window.location.pathname.replace(/\/+$/, '');
+  const hash = window.location.hash.toLowerCase();
+  if (path === '/community' || hash === '#community' || hash === '#/community') {
+    return 'community';
+  }
+  return 'home';
+}
 
 export default function App() {
   const [liveAlert, setLiveAlert] = useState<BroadcastNotification | null>(null);
@@ -60,6 +72,8 @@ export default function App() {
     communityPosts,
     communityReactions,
     communityComments,
+    communityCommentReactions,
+    publicProfiles,
     signInWithGoogle,
     signOut,
     uploadImageToBucket,
@@ -83,6 +97,7 @@ export default function App() {
     toggleCommunityReaction,
     addCommunityComment,
     deleteCommunityComment,
+    toggleCommunityCommentReaction,
   } = useAdvocacyStore(handleRealtimeAlert, handleNewPartnerInquiry);
 
   const [quickLogOpen, setQuickLogOpen] = useState(false);
@@ -100,8 +115,53 @@ export default function App() {
   const [viewingBadge, setViewingBadge] = useState<RsvpRecord | null>(null);
   const [rsvpModalOpen, setRsvpModalOpen] = useState(false);
 
+  const [activePage, setActivePage] = useState<AppPage>(readInitialPage);
+  const [selectedVolunteerId, setSelectedVolunteerId] = useState<string | null>(null);
+  const [communityAuthorFilter, setCommunityAuthorFilter] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
+
   const notify = useCallback((message: string) => {
     setToast(message);
+  }, []);
+
+  useEffect(() => {
+    const syncFromUrl = () => {
+      setActivePage(readInitialPage());
+    };
+    window.addEventListener('popstate', syncFromUrl);
+    window.addEventListener('hashchange', syncFromUrl);
+    return () => {
+      window.removeEventListener('popstate', syncFromUrl);
+      window.removeEventListener('hashchange', syncFromUrl);
+    };
+  }, []);
+
+  const handleNavigate = useCallback((page: AppPage, hash?: string) => {
+    setActivePage(page);
+    if (page === 'community') {
+      if (window.location.pathname !== '/community') {
+        window.history.pushState({ page: 'community' }, '', '/community');
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+
+    const targetHash = hash && hash !== '#top' ? hash : '';
+    const nextUrl = targetHash ? `/${targetHash}` : '/';
+    if (`${window.location.pathname}${window.location.hash}` !== nextUrl) {
+      window.history.pushState({ page: 'home' }, '', nextUrl);
+    }
+
+    if (targetHash) {
+      const id = targetHash.replace(/^#/, '');
+      window.setTimeout(() => {
+        document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' });
+      }, 60);
+    } else {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   }, []);
 
   useEffect(() => {
@@ -198,6 +258,106 @@ export default function App() {
     [currentUser]
   );
 
+  const resolvedVolunteerProfile = useMemo<PublicVolunteerProfile | null>(() => {
+    if (!selectedVolunteerId) return null;
+
+    // 1. Prefer privacy-safe RPC public profile (never includes email)
+    const fromRpc = publicProfiles.find((p) => p.id === selectedVolunteerId);
+    if (fromRpc) return fromRpc;
+
+    // 2. Fallback to current user or authenticated directory (strip email)
+    const matchedUser =
+      currentUser?.id === selectedVolunteerId
+        ? currentUser
+        : users.find((u) => u.id === selectedVolunteerId);
+    if (matchedUser) {
+      return {
+        id: matchedUser.id,
+        fullName: matchedUser.fullName || 'Eco-Volunteer',
+        bio: matchedUser.bio || '',
+        municipality: matchedUser.municipality || 'Ilocos Sur',
+        barangay: matchedUser.barangay || '',
+        avatarUrl: matchedUser.avatarUrl,
+        role: matchedUser.role,
+        totalTrashKg: matchedUser.totalTrashKg,
+        totalSeedlingsPlanted: matchedUser.totalSeedlingsPlanted,
+      };
+    }
+
+    // 3. Fallback to author metadata embedded on posts or comments
+    const postMatch = communityPosts.find((p) => p.authorId === selectedVolunteerId);
+    if (postMatch) {
+      return {
+        id: postMatch.authorId,
+        fullName: postMatch.authorName || 'Eco-Volunteer',
+        bio: '',
+        municipality: postMatch.location || 'Ilocos Sur',
+        barangay: '',
+        avatarUrl: postMatch.authorAvatarUrl,
+        role: postMatch.authorRole,
+        totalTrashKg: 0,
+        totalSeedlingsPlanted: 0,
+      };
+    }
+
+    const commentMatch = communityComments.find((c) => c.authorId === selectedVolunteerId);
+    if (commentMatch) {
+      return {
+        id: commentMatch.authorId,
+        fullName: commentMatch.authorName || 'Eco-Volunteer',
+        bio: '',
+        municipality: 'Ilocos Sur',
+        barangay: '',
+        avatarUrl: commentMatch.authorAvatarUrl,
+        role: commentMatch.authorRole,
+        totalTrashKg: 0,
+        totalSeedlingsPlanted: 0,
+      };
+    }
+
+    return null;
+  }, [selectedVolunteerId, publicProfiles, currentUser, users, communityPosts, communityComments]);
+
+  const volunteerStats = useMemo(() => {
+    if (!selectedVolunteerId) {
+      return { posts: [], commentsCount: 0, ecoBoostsReceived: 0 };
+    }
+    const authoredPosts = communityPosts.filter((p) => p.authorId === selectedVolunteerId);
+    const authoredPostIds = new Set(authoredPosts.map((p) => p.id));
+    const authoredComments = communityComments.filter((c) => c.authorId === selectedVolunteerId);
+    const authoredCommentIds = new Set(authoredComments.map((c) => c.id));
+
+    const postBoosts = communityReactions.filter((r) => authoredPostIds.has(r.postId)).length;
+    const commentBoosts = communityCommentReactions.filter((r) =>
+      authoredCommentIds.has(r.commentId)
+    ).length;
+
+    return {
+      posts: authoredPosts,
+      commentsCount: authoredComments.length,
+      ecoBoostsReceived: postBoosts + commentBoosts,
+    };
+  }, [
+    selectedVolunteerId,
+    communityPosts,
+    communityComments,
+    communityReactions,
+    communityCommentReactions,
+  ]);
+
+  const handleViewAllPostsByAuthor = useCallback(
+    (authorId: string, authorName: string) => {
+      setCommunityAuthorFilter({ id: authorId, name: authorName });
+      setSelectedVolunteerId(null);
+      if (activePage !== 'community') {
+        handleNavigate('community');
+      } else {
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    },
+    [activePage, handleNavigate]
+  );
+
   const activeBanner = liveAlert ?? (unreadNotificationsCount > 0 ? notifications[0] : null);
   const isAdmin = currentUser?.role === 'admin';
 
@@ -208,6 +368,8 @@ export default function App() {
         joinedChatsCount={myChatRooms.length}
         notifications={notifications}
         unreadCount={unreadNotificationsCount}
+        activePage={activePage}
+        onNavigate={handleNavigate}
         onOpenChats={() => handleOpenEventChat(null)}
         onMarkNotificationsRead={markNotificationsRead}
         onOpenAuth={() => setAuthModalOpen(true)}
@@ -240,107 +402,118 @@ export default function App() {
           </div>
         )}
 
-        <HeroSection
-          settings={siteSettings}
-          onVolunteerNow={handleOpenNextDriveRsvp}
-        />
+        {activePage === 'community' ? (
+          <CommunitySection
+            posts={communityPosts}
+            reactions={communityReactions}
+            comments={communityComments}
+            commentReactions={communityCommentReactions}
+            publicProfiles={publicProfiles}
+            currentUser={currentUser}
+            selectedAuthorFilter={communityAuthorFilter}
+            onBackHome={() => handleNavigate('home', '#top')}
+            onSelectAuthor={(authorId) => setSelectedVolunteerId(authorId)}
+            onClearAuthorFilter={() => setCommunityAuthorFilter(null)}
+            onPromptSignIn={() => setAuthModalOpen(true)}
+            onCreatePost={createCommunityPost}
+            onDeletePost={deleteCommunityPost}
+            onToggleReaction={toggleCommunityReaction}
+            onAddComment={addCommunityComment}
+            onDeleteComment={deleteCommunityComment}
+            onToggleCommentReaction={toggleCommunityCommentReaction}
+            onNotify={notify}
+          />
+        ) : (
+          <>
+            <HeroSection
+              settings={siteSettings}
+              onVolunteerNow={handleOpenNextDriveRsvp}
+            />
 
-        {/* Clean Action Bar: Add Drive (Everyone!) + Admin Console */}
-        <div className="bg-white border-b border-slate-200/80">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
-            <p className="text-xs sm:text-sm text-slate-600">
-              {currentUser
-                ? `Welcome, ${currentUser.fullName} · ${isAdmin ? 'Admin' : 'Volunteer / Organizer'}`
-                : 'Sign in with Google to add drives, RSVP, and join real-time group chats.'}
-            </p>
+            {/* Clean Action Bar: Add Drive (Everyone!) + Admin Console */}
+            <div className="bg-white border-b border-slate-200/80">
+              <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
+                <p className="text-xs sm:text-sm text-slate-600">
+                  {currentUser
+                    ? `Welcome, ${currentUser.fullName} · ${isAdmin ? 'Admin' : 'Volunteer / Organizer'}`
+                    : 'Sign in with Google to add drives, RSVP, and join real-time group chats.'}
+                </p>
 
-            <div className="flex flex-wrap items-center gap-2">
-              <PWAInstallButton />
+                <div className="flex flex-wrap items-center gap-2">
+                  <PWAInstallButton />
 
-              <button
-                type="button"
-                onClick={handleOpenAddDrive}
-                className="min-h-[40px] px-4 py-1.5 rounded-xl bg-[#0F766E] hover:bg-[#0D5E58] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
-              >
-                <PlusSquare className="w-4 h-4" />
-                <span>Add / Manage Drives</span>
-              </button>
+                  <button
+                    type="button"
+                    onClick={handleOpenAddDrive}
+                    className="min-h-[40px] px-4 py-1.5 rounded-xl bg-[#0F766E] hover:bg-[#0D5E58] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
+                  >
+                    <PlusSquare className="w-4 h-4" />
+                    <span>Add / Manage Drives</span>
+                  </button>
 
-              {isAdmin && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAdminInitialTab('cms');
-                    setAdminModalOpen(true);
-                  }}
-                  className="min-h-[40px] px-4 py-1.5 rounded-xl bg-[#1B4332] hover:bg-[#122E22] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
-                >
-                  <Shield className="w-4 h-4 text-[#D8F3DC]" />
-                  <span>Admin CMS</span>
-                  {newInquiriesCount > 0 && (
-                    <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#D8F3DC] text-[#1B4332] text-[10px] font-bold inline-flex items-center justify-center">
-                      {newInquiriesCount}
-                    </span>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAdminInitialTab('cms');
+                        setAdminModalOpen(true);
+                      }}
+                      className="min-h-[40px] px-4 py-1.5 rounded-xl bg-[#1B4332] hover:bg-[#122E22] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
+                    >
+                      <Shield className="w-4 h-4 text-[#D8F3DC]" />
+                      <span>Admin CMS</span>
+                      {newInquiriesCount > 0 && (
+                        <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#D8F3DC] text-[#1B4332] text-[10px] font-bold inline-flex items-center justify-center">
+                          {newInquiriesCount}
+                        </span>
+                      )}
+                    </button>
                   )}
-                </button>
-              )}
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
 
-        <InstallAppBanner />
+            <InstallAppBanner />
 
-        <ImpactDashboard
-          metrics={metrics}
-          logs={logs}
-          onOpenQuickLog={() => setQuickLogOpen(true)}
-        />
+            <ImpactDashboard
+              metrics={metrics}
+              logs={logs}
+              onOpenQuickLog={() => setQuickLogOpen(true)}
+            />
 
-        <EventsSection
-          events={events}
-          rsvps={rsvps}
-          currentUser={currentUser}
-          joinedEventIds={joinedEventIds}
-          onSelectEventForRsvp={handleSelectEventForRsvp}
-          onViewBadge={handleViewBadge}
-          onOpenEventChat={handleOpenEventChat}
-          onShareEvent={setSharingEvent}
-          onDeleteEvent={deleteEvent}
-          onNotify={notify}
-        />
+            <EventsSection
+              events={events}
+              rsvps={rsvps}
+              currentUser={currentUser}
+              joinedEventIds={joinedEventIds}
+              onSelectEventForRsvp={handleSelectEventForRsvp}
+              onViewBadge={handleViewBadge}
+              onOpenEventChat={handleOpenEventChat}
+              onShareEvent={setSharingEvent}
+              onDeleteEvent={deleteEvent}
+              onNotify={notify}
+            />
 
-        <CommunitySection
-          posts={communityPosts}
-          reactions={communityReactions}
-          comments={communityComments}
-          currentUser={currentUser}
-          onPromptSignIn={() => setAuthModalOpen(true)}
-          onCreatePost={createCommunityPost}
-          onDeletePost={deleteCommunityPost}
-          onToggleReaction={toggleCommunityReaction}
-          onAddComment={addCommunityComment}
-          onDeleteComment={deleteCommunityComment}
-          onNotify={notify}
-        />
+            <IlocosSurMapSection
+              events={events}
+              sites={visibleImpactSites}
+              onRsvpEvent={handleSelectEventForRsvp}
+              onOpenEventChat={handleOpenEventChat}
+            />
 
-        <IlocosSurMapSection
-          events={events}
-          sites={visibleImpactSites}
-          onRsvpEvent={handleSelectEventForRsvp}
-          onOpenEventChat={handleOpenEventChat}
-        />
+            <ImpactSitesSection sites={visibleImpactSites} />
 
-        <ImpactSitesSection sites={visibleImpactSites} />
-
-        <AdvocateSection
-          settings={siteSettings}
-          isAdmin={isAdmin}
-          onEditAbout={() => {
-            setAdminInitialTab('about');
-            setAdminModalOpen(true);
-          }}
-          onPartnerClick={() => setPartnerModalOpen(true)}
-        />
+            <AdvocateSection
+              settings={siteSettings}
+              isAdmin={isAdmin}
+              onEditAbout={() => {
+                setAdminInitialTab('about');
+                setAdminModalOpen(true);
+              }}
+              onPartnerClick={() => setPartnerModalOpen(true)}
+            />
+          </>
+        )}
       </main>
 
       <Footer
@@ -452,6 +625,16 @@ export default function App() {
         tagline={siteSettings.tagline}
         onClose={() => setSharingEvent(null)}
         onNotify={notify}
+      />
+
+      <VolunteerProfileModal
+        isOpen={Boolean(selectedVolunteerId && resolvedVolunteerProfile)}
+        profile={resolvedVolunteerProfile}
+        posts={volunteerStats.posts}
+        commentsCount={volunteerStats.commentsCount}
+        ecoBoostsReceived={volunteerStats.ecoBoostsReceived}
+        onClose={() => setSelectedVolunteerId(null)}
+        onViewAllPosts={handleViewAllPostsByAuthor}
       />
 
       <OfflineIndicator />

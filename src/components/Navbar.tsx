@@ -3,24 +3,28 @@ import { Bell, LogIn, Menu, MessageCircle, Sprout, X } from 'lucide-react';
 import { ADVOCACY_NAME } from '../data/seedData';
 import { BroadcastNotification, UserProfile } from '../types/advocacy';
 
+export type AppPage = 'home' | 'community';
+
 interface NavbarProps {
   currentUser: UserProfile | null;
   joinedChatsCount: number;
   notifications: BroadcastNotification[];
   unreadCount: number;
+  activePage?: AppPage;
+  onNavigate?: (page: AppPage, hash?: string) => void;
   onOpenChats: () => void;
   onMarkNotificationsRead: () => void;
   onOpenAuth: () => void;
   onOpenProfile: () => void;
 }
 
-const NAV_LINKS = [
-  { label: 'Impact', href: '#impact' },
-  { label: 'Events', href: '#events' },
-  { label: 'Community', href: '#community' },
-  { label: 'Map', href: '#map' },
-  { label: 'Sites', href: '#sites' },
-  { label: 'About', href: '#about' },
+const NAV_LINKS: Array<{ label: string; href: string; page: AppPage }> = [
+  { label: 'Impact', href: '#impact', page: 'home' },
+  { label: 'Events', href: '#events', page: 'home' },
+  { label: 'Community', href: '/community', page: 'community' },
+  { label: 'Map', href: '#map', page: 'home' },
+  { label: 'Sites', href: '#sites', page: 'home' },
+  { label: 'About', href: '#about', page: 'home' },
 ];
 
 function formatShortTime(iso: string): string {
@@ -41,6 +45,8 @@ export function Navbar({
   joinedChatsCount,
   notifications,
   unreadCount,
+  activePage = 'home',
+  onNavigate,
   onOpenChats,
   onMarkNotificationsRead,
   onOpenAuth,
@@ -73,7 +79,14 @@ export function Navbar({
       <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2 sm:gap-6">
         {/* Zone 1: Brand Wordmark */}
         <a
-          href="#top"
+          href="/"
+          onClick={(e) => {
+            if (onNavigate) {
+              e.preventDefault();
+              setMobileMenuOpen(false);
+              onNavigate('home', '#top');
+            }
+          }}
           className="inline-flex items-center gap-2 font-display text-base sm:text-xl font-semibold tracking-tight text-[#1B4332] whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E] rounded-md"
         >
           <span className="w-8 h-8 rounded-lg bg-[#1B4332] text-[#D8F3DC] inline-flex items-center justify-center shrink-0">
@@ -87,15 +100,29 @@ export function Navbar({
           aria-label="Primary navigation"
           className="hidden lg:flex items-center gap-6 text-sm font-medium text-slate-600"
         >
-          {NAV_LINKS.map((link) => (
-            <a
-              key={link.href}
-              href={link.href}
-              className="relative py-1 hover:text-[#1B4332] transition-colors whitespace-nowrap shrink-0 after:content-[''] after:absolute after:left-0 after:bottom-0 after:w-0 after:h-[1.5px] after:bg-[#1B4332] after:transition-all after:duration-200 hover:after:w-full"
-            >
-              {link.label}
-            </a>
-          ))}
+          {NAV_LINKS.map((link) => {
+            const isActive = link.page === 'community' && activePage === 'community';
+            return (
+              <a
+                key={link.href}
+                href={link.href}
+                aria-current={isActive ? 'page' : undefined}
+                onClick={(e) => {
+                  if (onNavigate) {
+                    e.preventDefault();
+                    onNavigate(link.page, link.page === 'home' ? link.href : undefined);
+                  }
+                }}
+                className={`relative py-1 transition-colors whitespace-nowrap shrink-0 after:content-[''] after:absolute after:left-0 after:bottom-0 after:h-[2px] after:transition-all after:duration-200 ${
+                  isActive
+                    ? 'text-[#1B4332] font-semibold after:w-full after:bg-[#0F766E]'
+                    : 'hover:text-[#1B4332] after:w-0 after:bg-[#1B4332] hover:after:w-full'
+                }`}
+              >
+                {link.label}
+              </a>
+            );
+          })}
         </nav>
 
         {/* Zone 3: Chats, Notifications, Sign In / Sign Up */}
@@ -214,16 +241,29 @@ export function Navbar({
           className="lg:hidden bg-white border-t border-slate-200/80 px-4 py-3 animate-modal-enter"
         >
           <div className="flex flex-col divide-y divide-slate-100">
-            {NAV_LINKS.map((link) => (
-              <a
-                key={link.href}
-                href={link.href}
-                onClick={() => setMobileMenuOpen(false)}
-                className="min-h-[44px] flex items-center text-base font-medium text-slate-800 hover:text-[#1B4332]"
-              >
-                {link.label}
-              </a>
-            ))}
+            {NAV_LINKS.map((link) => {
+              const isActive = link.page === 'community' && activePage === 'community';
+              return (
+                <a
+                  key={link.href}
+                  href={link.href}
+                  aria-current={isActive ? 'page' : undefined}
+                  onClick={(e) => {
+                    setMobileMenuOpen(false);
+                    if (onNavigate) {
+                      e.preventDefault();
+                      onNavigate(link.page, link.page === 'home' ? link.href : undefined);
+                    }
+                  }}
+                  className={`min-h-[44px] flex items-center justify-between text-base font-medium ${
+                    isActive ? 'text-[#0F766E] font-semibold' : 'text-slate-800 hover:text-[#1B4332]'
+                  }`}
+                >
+                  <span>{link.label}</span>
+                  {isActive && <span className="w-2 h-2 rounded-full bg-[#0F766E]" />}
+                </a>
+              );
+            })}
           </div>
         </nav>
       )}

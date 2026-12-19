@@ -619,6 +619,7 @@ create table if not exists public.community_post_reactions (
 create table if not exists public.community_comments (
   id uuid primary key default gen_random_uuid(),
   post_id uuid not null references public.community_posts (id) on delete cascade,
+  parent_comment_id uuid references public.community_comments (id) on delete cascade,
   author_id uuid not null references public.profiles (id) on delete cascade,
   author_name text not null default '',
   author_avatar_url text,
@@ -627,14 +628,29 @@ create table if not exists public.community_comments (
   created_at timestamptz not null default now()
 );
 
+alter table public.community_comments
+  add column if not exists parent_comment_id uuid references public.community_comments (id) on delete cascade;
+
+create table if not exists public.community_comment_reactions (
+  id uuid primary key default gen_random_uuid(),
+  comment_id uuid not null references public.community_comments (id) on delete cascade,
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  reaction_type text not null check (reaction_type in ('tree', 'water')),
+  created_at timestamptz not null default now(),
+  unique (comment_id, user_id, reaction_type)
+);
+
 create index if not exists idx_community_posts_created on public.community_posts (created_at desc);
 create index if not exists idx_community_posts_author on public.community_posts (author_id);
 create index if not exists idx_community_reactions_post on public.community_post_reactions (post_id);
 create index if not exists idx_community_comments_post on public.community_comments (post_id, created_at asc);
+create index if not exists idx_community_comments_parent on public.community_comments (parent_comment_id);
+create index if not exists idx_community_comment_reactions_comment on public.community_comment_reactions (comment_id);
 
 alter table public.community_posts enable row level security;
 alter table public.community_post_reactions enable row level security;
 alter table public.community_comments enable row level security;
+alter table public.community_comment_reactions enable row level security;
 
 drop policy if exists "Community posts publicly readable" on public.community_posts;
 create policy "Community posts publicly readable" on public.community_posts
@@ -669,6 +685,52 @@ drop policy if exists "Authors & Admins delete comments" on public.community_com
 create policy "Authors & Admins delete comments" on public.community_comments
   for delete to authenticated using (author_id = auth.uid() or public.is_admin());
 
+drop policy if exists "Comment reactions publicly readable" on public.community_comment_reactions;
+create policy "Comment reactions publicly readable" on public.community_comment_reactions
+  for select using (true);
+drop policy if exists "Signed-in users add own comment reaction" on public.community_comment_reactions;
+create policy "Signed-in users add own comment reaction" on public.community_comment_reactions
+  for insert to authenticated with check (user_id = auth.uid());
+drop policy if exists "Users & Admins remove own comment reaction" on public.community_comment_reactions;
+create policy "Users & Admins remove own comment reaction" on public.community_comment_reactions
+  for delete to authenticated using (user_id = auth.uid() or public.is_admin());
+
+-- Privacy-safe public volunteer profile directory (never exposes private email addresses)
+create or replace function public.get_public_profiles()
+returns table (
+  id uuid,
+  full_name text,
+  bio text,
+  municipality text,
+  barangay text,
+  avatar_url text,
+  role public.user_role,
+  total_trash_kg numeric,
+  total_seedlings_planted integer,
+  created_at timestamptz
+)
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select
+    p.id,
+    p.full_name,
+    coalesce(p.bio, ''),
+    coalesce(p.municipality, 'Ilocos Sur'),
+    coalesce(p.barangay, ''),
+    p.avatar_url,
+    p.role,
+    coalesce(p.total_trash_kg, 0),
+    coalesce(p.total_seedlings_planted, 0),
+    p.created_at
+  from public.profiles p
+  order by p.created_at asc;
+$$;
+
+grant execute on function public.get_public_profiles() to anon, authenticated;
+
 do $$
 begin
   alter publication supabase_realtime add table public.community_posts;
@@ -680,6 +742,10 @@ exception when duplicate_object then null; end $$;
 do $$
 begin
   alter publication supabase_realtime add table public.community_comments;
+exception when duplicate_object then null; end $$;
+do $$
+begin
+  alter publication supabase_realtime add table public.community_comment_reactions;
 exception when duplicate_object then null; end $$;
 
 insert into storage.buckets (id, name, public)
