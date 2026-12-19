@@ -12,8 +12,10 @@ import { ImpactDashboard } from './components/ImpactDashboard';
 import { ImpactSitesSection } from './components/ImpactSitesSection';
 import { Navbar } from './components/Navbar';
 import { OrganizerManagerModal } from './components/OrganizerManagerModal';
+import { OfflineIndicator } from './components/OfflineIndicator';
 import { PartnerModal } from './components/PartnerModal';
 import { ProfileModal } from './components/ProfileModal';
+import { PWAInstallButton } from './components/PWAInstallButton';
 import { QuickImpactModal } from './components/QuickImpactModal';
 import { RsvpModal } from './components/RsvpModal';
 import { IMPACT_SITES } from './data/seedData';
@@ -210,7 +212,9 @@ export default function App() {
                 : 'Sign in with Google to add drives, RSVP, and join real-time group chats.'}
             </p>
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <PWAInstallButton />
+
               <button
                 type="button"
                 onClick={handleOpenAddDrive}
@@ -380,6 +384,8 @@ export default function App() {
         onSubmit={submitPartnerInquiry}
         onNotify={notify}
       />
+
+      <OfflineIndicator />
 
       {toast && (
         <div

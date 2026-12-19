@@ -257,11 +257,14 @@ drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created
   after insert on auth.users for each row execute function public.handle_new_user();
 
--- Protect role column from non-admin changes
+-- Protect role column from non-admin API changes (still allows Supabase SQL Editor & service_role)
 create or replace function public.protect_profile_role()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
-  if new.role is distinct from old.role and not public.is_admin() then
+  if new.role is distinct from old.role
+     and auth.role() is not null
+     and auth.role() <> 'service_role'
+     and not public.is_admin() then
     raise exception 'Only Admins may change user roles.';
   end if;
   new.updated_at := now();
