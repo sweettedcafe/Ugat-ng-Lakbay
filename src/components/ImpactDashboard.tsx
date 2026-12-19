@@ -91,7 +91,7 @@ export function ImpactDashboard({ metrics, logs, onOpenQuickLog }: ImpactDashboa
     },
     {
       label: 'Active Volunteers',
-      value: `${volunteers.toLocaleString()}+`,
+      value: volunteers > 0 ? `${volunteers.toLocaleString()}+` : '0',
       unit: 'locals',
       context: 'Youth, fisherfolk & barangay partners',
       icon: Users,
@@ -179,7 +179,12 @@ export function ImpactDashboard({ metrics, logs, onOpenQuickLog }: ImpactDashboa
 
         {showLogs && (
           <div className="mt-3 divide-y divide-slate-200/70 bg-white rounded-2xl border border-slate-200/85 overflow-hidden">
-            {logs.slice(0, 6).map((entry) => {
+            {logs.length === 0 ? (
+              <p className="px-5 py-6 text-sm text-slate-500 text-center">
+                No field logs recorded yet. Use &ldquo;Log Quick Impact&rdquo; after your first drive.
+              </p>
+            ) : (
+              logs.slice(0, 6).map((entry) => {
               const summaryParts: string[] = [];
               if (entry.trashKgAdded > 0) summaryParts.push(`+${entry.trashKgAdded} kg trash`);
               if (entry.seedlingsAdded > 0) summaryParts.push(`+${entry.seedlingsAdded} seedlings`);
@@ -202,7 +207,8 @@ export function ImpactDashboard({ metrics, logs, onOpenQuickLog }: ImpactDashboa
                   </div>
                 </div>
               );
-            })}
+            })
+            )}
           </div>
         )}
       </div>

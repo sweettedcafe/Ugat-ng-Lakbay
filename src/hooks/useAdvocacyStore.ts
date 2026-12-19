@@ -19,6 +19,7 @@ import {
   ImpactMetrics,
   PartnerInquiry,
   PartnerInquiryStatus,
+  ResetAppDataOptions,
   RsvpRecord,
   SiteSettings,
   UserProfile,
@@ -149,6 +150,7 @@ function normalizeSettings(raw: Partial<SiteSettings>): SiteSettings {
       : ASSETS.advocatePortrait,
     advocateGalleryUrls: normalizeGalleryUrls(raw.advocateGalleryUrls),
     aboutPillars: normalizePillars(raw.aboutPillars),
+    hideSampleSites: Boolean(raw.hideSampleSites),
   };
 }
 
@@ -282,6 +284,7 @@ export function useAdvocacyStore(
         tiktokUrl: isSafeHttpUrl(d.tiktok_url) ? d.tiktok_url : 'https://tiktok.com',
         contactEmail: d.contact_email || INITIAL_SITE_SETTINGS.contactEmail,
         footerText: d.footer_text || INITIAL_SITE_SETTINGS.footerText,
+        hideSampleSites: Boolean(d.hide_sample_sites),
       });
     }
 
@@ -359,10 +362,12 @@ export function useAdvocacyStore(
       }));
       setLogs(mappedLogs);
 
-      if (mappedLogs.length > 0 || mappedEvents.length > 0) {
+      if (eventsRes.data) {
         const trashSum = mappedLogs.reduce((s, l) => s + l.trashKgAdded, 0);
         const seedSum = mappedLogs.reduce((s, l) => s + l.seedlingsAdded, 0);
-        const volSum = rsvpRows.reduce((s: number, r: Record<string, any>) => s + Number(r.group_size || 1), 0);
+        const volSum = rsvpRows
+          .filter((r: Record<string, any>) => r.status !== 'cancelled')
+          .reduce((s: number, r: Record<string, any>) => s + Number(r.group_size || 1), 0);
         const drivesSum = mappedEvents.filter((e) => e.isCompleted).length;
         setMetrics({
           trashKg: trashSum,
@@ -565,6 +570,10 @@ export function useAdvocacyStore(
             tiktokUrl: d.tiktok_url && isSafeHttpUrl(d.tiktok_url) ? d.tiktok_url : prev.tiktokUrl,
             contactEmail: d.contact_email ?? prev.contactEmail,
             footerText: d.footer_text ?? prev.footerText,
+            hideSampleSites:
+              typeof d.hide_sample_sites === 'boolean'
+                ? d.hide_sample_sites
+                : prev.hideSampleSites,
           }));
         }
       )
@@ -615,6 +624,24 @@ export function useAdvocacyStore(
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'chat_room_members' },
+        () => {
+          client.auth.getSession().then(({ data }) => {
+            loadSupabaseData(data.session?.user?.id ?? null);
+          });
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'impact_logs' },
+        () => {
+          client.auth.getSession().then(({ data }) => {
+            loadSupabaseData(data.session?.user?.id ?? null);
+          });
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'DELETE', schema: 'public', table: 'notifications' },
         () => {
           client.auth.getSession().then(({ data }) => {
             loadSupabaseData(data.session?.user?.id ?? null);
@@ -1171,6 +1198,7 @@ export function useAdvocacyStore(
         if (safePatch.tiktokUrl !== undefined) dbPatch.tiktok_url = safePatch.tiktokUrl;
         if (safePatch.contactEmail !== undefined) dbPatch.contact_email = safePatch.contactEmail;
         if (safePatch.footerText !== undefined) dbPatch.footer_text = safePatch.footerText;
+        if (safePatch.hideSampleSites !== undefined) dbPatch.hide_sample_sites = safePatch.hideSampleSites;
 
         const { error } = await supabase
           .from('site_settings')
@@ -1337,6 +1365,123 @@ export function useAdvocacyStore(
     [currentUser?.role]
   );
 
+  const resetAppData = useCallback(
+    async (
+      options: ResetAppDataOptions
+    ): Promise<{ ok: boolean; syncedToCloud: boolean; error?: string }> => {
+      if (currentUser?.role !== 'admin') {
+        return { ok: false, syncedToCloud: false, error: 'Only admins can reset app data.' };
+      }
+
+      const client = supabase;
+      let syncedToCloud = false;
+
+      if (isSupabaseConfigured && client) {
+        const { error: rpcError } = await client.rpc('admin_reset_app_data', {
+          p_reset_impact: options.resetImpact,
+          p_clear_sites: options.clearSites,
+          p_clear_events: options.clearEvents,
+          p_clear_notifications: options.clearNotifications,
+          p_clear_inquiries: options.clearInquiries,
+        });
+
+        if (rpcError) {
+          const fallbackErrors: string[] = [];
+
+          if (options.resetImpact) {
+            const { error } = await client.from('impact_logs').delete().not('id', 'is', null);
+            if (error) fallbackErrors.push('impact logs');
+          }
+          if (options.clearEvents) {
+            const { error } = await client.from('events').delete().not('id', 'is', null);
+            if (error) fallbackErrors.push('drives/events');
+          }
+          if (options.clearNotifications) {
+            const { error } = await client.from('notifications').delete().not('id', 'is', null);
+            if (error) fallbackErrors.push('alerts');
+          }
+          if (options.clearInquiries) {
+            const { error } = await client
+              .from('partner_inquiries')
+              .delete()
+              .not('id', 'is', null);
+            if (error) fallbackErrors.push('partner inquiries');
+          }
+          if (options.clearSites) {
+            const { error } = await client
+              .from('site_settings')
+              .update({
+                hide_sample_sites: true,
+                updated_by: currentUser.id,
+                updated_at: new Date().toISOString(),
+              })
+              .eq('id', 1);
+            if (error) fallbackErrors.push('completed locations');
+          }
+
+          if (fallbackErrors.length > 0) {
+            await loadSupabaseData(currentUser.id);
+            return {
+              ok: false,
+              syncedToCloud: false,
+              error: `Could not reset ${fallbackErrors.join(', ')} in Supabase yet. Re-run the updated supabase/schema.sql in Supabase SQL Editor and try again.`,
+            };
+          }
+        }
+        syncedToCloud = true;
+      }
+
+      const nowIso = new Date().toISOString();
+
+      if (options.resetImpact) {
+        setLogs([]);
+        setMetrics({
+          trashKg: 0,
+          seedlingsPlanted: 0,
+          activeVolunteers: 0,
+          drivesCompleted: 0,
+          lastUpdated: nowIso,
+        });
+        setUsers((prev) =>
+          prev.map((u) => ({ ...u, totalTrashKg: 0, totalSeedlingsPlanted: 0 }))
+        );
+        setCurrentUser((prev) =>
+          prev ? { ...prev, totalTrashKg: 0, totalSeedlingsPlanted: 0 } : prev
+        );
+      }
+
+      if (options.clearSites) {
+        setSiteSettings((prev) => ({ ...prev, hideSampleSites: true }));
+      }
+
+      if (options.clearEvents) {
+        setEvents([]);
+        setRsvps([]);
+        setChatRooms([]);
+        setChatMessages([]);
+        if (options.resetImpact) {
+          setMetrics((prev) => ({ ...prev, activeVolunteers: 0, drivesCompleted: 0, lastUpdated: nowIso }));
+        }
+      }
+
+      if (options.clearNotifications) {
+        setNotifications([]);
+        setLastReadNotifAt('');
+      }
+
+      if (options.clearInquiries) {
+        setPartnerInquiries([]);
+      }
+
+      if (isSupabaseConfigured && client) {
+        await loadSupabaseData(currentUser.id);
+      }
+
+      return { ok: true, syncedToCloud };
+    },
+    [currentUser, loadSupabaseData]
+  );
+
   const newInquiriesCount = useMemo(
     () => partnerInquiries.filter((inq) => inq.status === 'new').length,
     [partnerInquiries]
@@ -1375,5 +1520,6 @@ export function useAdvocacyStore(
     submitPartnerInquiry,
     updatePartnerInquiryStatus,
     deletePartnerInquiry,
+    resetAppData,
   };
 }

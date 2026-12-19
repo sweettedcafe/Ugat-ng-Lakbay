@@ -181,6 +181,7 @@ create table if not exists public.site_settings (
   tiktok_url text not null default 'https://tiktok.com',
   contact_email text not null default 'hello@ugatnglakbay.ph',
   footer_text text not null default 'Ugat ng Lakbay · Ilocos Sur, Philippines.',
+  hide_sample_sites boolean not null default false,
   updated_by uuid references public.profiles (id) on delete set null,
   updated_at timestamptz not null default now()
 );
@@ -193,6 +194,7 @@ alter table public.site_settings add column if not exists advocate_role text not
 alter table public.site_settings add column if not exists advocate_image_url text;
 alter table public.site_settings add column if not exists advocate_gallery_urls jsonb not null default '[]'::jsonb;
 alter table public.site_settings add column if not exists about_pillars jsonb not null default '[{"number":"01.","title":"Coastal Stewardship","detail":"Regular shoreline sweeps with full waste sorting and weigh-ins so barangays know exactly what debris reaches their coasts."},{"number":"02.","title":"Native Roots & Mangroves","detail":"Planting climate-resilient Rhizophora propagules and native hardwood saplings suited to Ilocos Sur estuaries and ridges."},{"number":"03.","title":"Action Beyond the Stage","detail":"Documented dates, local volunteer rosters, and transparent counts built to outlast a single pageant season."}]'::jsonb;
+alter table public.site_settings add column if not exists hide_sample_sites boolean not null default false;
 
 insert into public.site_settings (id) values (1) on conflict (id) do nothing;
 
@@ -387,6 +389,8 @@ drop policy if exists "Impact logs publicly viewable" on public.impact_logs;
 create policy "Impact logs publicly viewable" on public.impact_logs for select using (true);
 drop policy if exists "Signed-in users log impact" on public.impact_logs;
 create policy "Signed-in users log impact" on public.impact_logs for insert to authenticated with check (logged_by = auth.uid() or public.is_admin());
+drop policy if exists "Admins delete impact logs" on public.impact_logs;
+create policy "Admins delete impact logs" on public.impact_logs for delete to authenticated using (public.is_admin());
 
 -- Partner Inquiries (anyone can submit; only admins read, update status, or delete)
 drop policy if exists "Anyone can submit partner inquiry" on public.partner_inquiries;
@@ -427,6 +431,76 @@ drop policy if exists "Anyone signed in reads notifications" on public.notificat
 create policy "Anyone signed in reads notifications" on public.notifications for select using (true);
 drop policy if exists "Only Admins create notifications" on public.notifications;
 create policy "Only Admins create notifications" on public.notifications for insert to authenticated with check (public.is_admin());
+drop policy if exists "Only Admins delete notifications" on public.notifications;
+create policy "Only Admins delete notifications" on public.notifications for delete to authenticated using (public.is_admin());
+
+-- Admin-only launch reset RPC (preserves profiles, admin roles, CMS & About settings)
+create or replace function public.admin_reset_app_data(
+  p_reset_impact boolean default true,
+  p_clear_sites boolean default true,
+  p_clear_events boolean default true,
+  p_clear_notifications boolean default true,
+  p_clear_inquiries boolean default false
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_logs_deleted integer := 0;
+  v_events_deleted integer := 0;
+  v_notifs_deleted integer := 0;
+  v_inquiries_deleted integer := 0;
+begin
+  if not public.is_admin() then
+    raise exception 'Only Admins may reset app data.';
+  end if;
+
+  if p_reset_impact then
+    delete from public.impact_logs;
+    get diagnostics v_logs_deleted = row_count;
+    update public.profiles
+      set total_trash_kg = 0,
+          total_seedlings_planted = 0,
+          updated_at = now();
+  end if;
+
+  if p_clear_events then
+    delete from public.events;
+    get diagnostics v_events_deleted = row_count;
+  end if;
+
+  if p_clear_notifications then
+    delete from public.notifications;
+    get diagnostics v_notifs_deleted = row_count;
+  end if;
+
+  if p_clear_inquiries then
+    delete from public.partner_inquiries;
+    get diagnostics v_inquiries_deleted = row_count;
+  end if;
+
+  if p_clear_sites then
+    update public.site_settings
+      set hide_sample_sites = true,
+          updated_by = auth.uid(),
+          updated_at = now()
+      where id = 1;
+  end if;
+
+  return jsonb_build_object(
+    'logs_deleted', v_logs_deleted,
+    'events_deleted', v_events_deleted,
+    'notifications_deleted', v_notifs_deleted,
+    'inquiries_deleted', v_inquiries_deleted,
+    'sample_sites_hidden', p_clear_sites
+  );
+end;
+$$;
+
+revoke all on function public.admin_reset_app_data(boolean, boolean, boolean, boolean, boolean) from public;
+grant execute on function public.admin_reset_app_data(boolean, boolean, boolean, boolean, boolean) to authenticated;
 
 -- =====================================================================
 -- ENABLE SUPABASE REALTIME
@@ -462,6 +536,10 @@ exception when duplicate_object then null; end $$;
 do $$
 begin
   alter publication supabase_realtime add table public.partner_inquiries;
+exception when duplicate_object then null; end $$;
+do $$
+begin
+  alter publication supabase_realtime add table public.impact_logs;
 exception when duplicate_object then null; end $$;
 
 -- =====================================================================

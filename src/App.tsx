@@ -18,9 +18,16 @@ import { ProfileModal } from './components/ProfileModal';
 import { InstallAppBanner, PWAInstallButton } from './components/PWAInstallButton';
 import { QuickImpactModal } from './components/QuickImpactModal';
 import { RsvpModal } from './components/RsvpModal';
+import { ShareDriveModal } from './components/ShareDriveModal';
 import { IMPACT_SITES } from './data/seedData';
 import { useAdvocacyStore } from './hooks/useAdvocacyStore';
-import { BroadcastNotification, DriveEvent, PartnerInquiry, RsvpRecord } from './types/advocacy';
+import {
+  BroadcastNotification,
+  DriveEvent,
+  PartnerInquiry,
+  ResetAppDataOptions,
+  RsvpRecord,
+} from './types/advocacy';
 
 export default function App() {
   const [liveAlert, setLiveAlert] = useState<BroadcastNotification | null>(null);
@@ -66,6 +73,7 @@ export default function App() {
     submitPartnerInquiry,
     updatePartnerInquiryStatus,
     deletePartnerInquiry,
+    resetAppData,
   } = useAdvocacyStore(handleRealtimeAlert, handleNewPartnerInquiry);
 
   const [quickLogOpen, setQuickLogOpen] = useState(false);
@@ -79,6 +87,7 @@ export default function App() {
   const [adminInitialTab, setAdminInitialTab] = useState<AdminTab>('cms');
 
   const [selectedEvent, setSelectedEvent] = useState<DriveEvent | null>(null);
+  const [sharingEvent, setSharingEvent] = useState<DriveEvent | null>(null);
   const [viewingBadge, setViewingBadge] = useState<RsvpRecord | null>(null);
   const [rsvpModalOpen, setRsvpModalOpen] = useState(false);
 
@@ -95,6 +104,30 @@ export default function App() {
   const joinedEventIds = useMemo(
     () => new Set(myChatRooms.map((r) => r.eventId)),
     [myChatRooms]
+  );
+
+  const visibleImpactSites = useMemo(
+    () => (siteSettings.hideSampleSites ? [] : IMPACT_SITES),
+    [siteSettings.hideSampleSites]
+  );
+
+  const handleResetAppData = useCallback(
+    async (options: ResetAppDataOptions) => {
+      const result = await resetAppData(options);
+      if (result.ok) {
+        if (options.clearNotifications) {
+          setLiveAlert(null);
+        }
+        if (options.clearEvents) {
+          setSelectedEvent(null);
+          setSharingEvent(null);
+          setViewingBadge(null);
+          setRsvpModalOpen(false);
+        }
+      }
+      return result;
+    },
+    [resetAppData]
   );
 
   const handleOpenNextDriveRsvp = useCallback(() => {
@@ -262,18 +295,19 @@ export default function App() {
           onSelectEventForRsvp={handleSelectEventForRsvp}
           onViewBadge={handleViewBadge}
           onOpenEventChat={handleOpenEventChat}
+          onShareEvent={setSharingEvent}
           onDeleteEvent={deleteEvent}
           onNotify={notify}
         />
 
         <IlocosSurMapSection
           events={events}
-          sites={IMPACT_SITES}
+          sites={visibleImpactSites}
           onRsvpEvent={handleSelectEventForRsvp}
           onOpenEventChat={handleOpenEventChat}
         />
 
-        <ImpactSitesSection sites={IMPACT_SITES} />
+        <ImpactSitesSection sites={visibleImpactSites} />
 
         <AdvocateSection
           settings={siteSettings}
@@ -333,6 +367,7 @@ export default function App() {
         currentUser={currentUser}
         onClose={() => setOrganizerModalOpen(false)}
         onCreateEvent={createEvent}
+        onShareEvent={setSharingEvent}
         onDeleteEvent={deleteEvent}
         onCompleteEvent={completeEventWithImpact}
         onUploadImage={uploadImageToBucket}
@@ -357,6 +392,7 @@ export default function App() {
         onDeleteEvent={deleteEvent}
         onUpdateInquiryStatus={updatePartnerInquiryStatus}
         onDeleteInquiry={deletePartnerInquiry}
+        onResetAppData={handleResetAppData}
         onNotify={notify}
       />
 
@@ -384,6 +420,14 @@ export default function App() {
         isOpen={partnerModalOpen}
         onClose={() => setPartnerModalOpen(false)}
         onSubmit={submitPartnerInquiry}
+        onNotify={notify}
+      />
+
+      <ShareDriveModal
+        event={sharingEvent}
+        appName={siteSettings.appName}
+        tagline={siteSettings.tagline}
+        onClose={() => setSharingEvent(null)}
         onNotify={notify}
       />
 

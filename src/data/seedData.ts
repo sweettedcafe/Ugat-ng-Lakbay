@@ -62,6 +62,7 @@ export const INITIAL_SITE_SETTINGS: SiteSettings = {
   tiktokUrl: 'https://tiktok.com',
   contactEmail: CONTACT_EMAIL,
   footerText: 'Ugat ng Lakbay · Ilocos Sur, Philippines.',
+  hideSampleSites: false,
 };
 
 export const INITIAL_METRICS: ImpactMetrics = {

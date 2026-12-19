@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Award, Calendar, Clock, MapPin, MessageCircle, Navigation, Trash2 } from 'lucide-react';
+import { Award, Calendar, Clock, MapPin, MessageCircle, Navigation, Share2, Trash2 } from 'lucide-react';
 import { getGoogleMapsDirectionsUrl } from '../lib/supabase';
 import { DriveEvent, RsvpRecord, UserProfile } from '../types/advocacy';
 import { ImageWithFallback } from './ImageWithFallback';
@@ -12,6 +12,7 @@ interface EventsSectionProps {
   onSelectEventForRsvp: (event: DriveEvent) => void;
   onViewBadge: (rsvp: RsvpRecord) => void;
   onOpenEventChat: (eventId: string) => void;
+  onShareEvent: (event: DriveEvent) => void;
   onDeleteEvent: (eventId: string) => Promise<boolean>;
   onNotify: (msg: string) => void;
 }
@@ -24,6 +25,7 @@ export function EventsSection({
   onSelectEventForRsvp,
   onViewBadge,
   onOpenEventChat,
+  onShareEvent,
   onDeleteEvent,
   onNotify,
 }: EventsSectionProps) {
@@ -46,6 +48,17 @@ export function EventsSection({
         </p>
       </div>
 
+      {events.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
+          <Calendar className="w-8 h-8 text-[#0F766E]/60 mx-auto mb-3" />
+          <h3 className="font-display text-lg font-semibold text-[#1B4332]">
+            No upcoming drives posted yet
+          </h3>
+          <p className="mt-1.5 text-sm text-slate-500 max-w-md mx-auto">
+            New coastal cleanups and tree-planting drives will appear here as soon as organizers publish them.
+          </p>
+        </div>
+      ) : (
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {events.map((event) => {
           const spotsLeft = Math.max(0, event.totalSpots - event.spotsTaken);
@@ -90,39 +103,51 @@ export function EventsSection({
                     )}
                   </p>
 
-                  {canDelete && (
-                    confirmDeleteId === event.id ? (
-                      <div className="flex items-center gap-1.5 shrink-0">
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => onShareEvent(event)}
+                      aria-label={`Share ${event.title}`}
+                      className="p-1.5 rounded-lg text-slate-500 hover:text-[#1B4332] hover:bg-[#ECFDF3] inline-flex items-center gap-1 text-xs font-medium transition-colors cursor-pointer"
+                    >
+                      <Share2 className="w-4 h-4" />
+                      <span className="hidden sm:inline">Share</span>
+                    </button>
+
+                    {canDelete && (
+                      confirmDeleteId === event.id ? (
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const ok = await onDeleteEvent(event.id);
+                              setConfirmDeleteId(null);
+                              onNotify(ok ? 'Drive removed.' : 'Could not remove drive.');
+                            }}
+                            className="px-2 py-1 rounded bg-red-600 text-white text-[11px] font-semibold cursor-pointer"
+                          >
+                            Confirm
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(null)}
+                            className="px-2 py-1 rounded bg-slate-100 text-slate-600 text-[11px] cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      ) : (
                         <button
                           type="button"
-                          onClick={async () => {
-                            const ok = await onDeleteEvent(event.id);
-                            setConfirmDeleteId(null);
-                            onNotify(ok ? 'Drive removed.' : 'Could not remove drive.');
-                          }}
-                          className="px-2 py-1 rounded bg-red-600 text-white text-[11px] font-semibold cursor-pointer"
+                          onClick={() => setConfirmDeleteId(event.id)}
+                          aria-label={`Delete ${event.title}`}
+                          className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer shrink-0"
                         >
-                          Confirm
+                          <Trash2 className="w-4 h-4" />
                         </button>
-                        <button
-                          type="button"
-                          onClick={() => setConfirmDeleteId(null)}
-                          className="px-2 py-1 rounded bg-slate-100 text-slate-600 text-[11px] cursor-pointer"
-                        >
-                          Cancel
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteId(event.id)}
-                        aria-label={`Delete ${event.title}`}
-                        className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer shrink-0"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    )
-                  )}
+                      )
+                    )}
+                  </div>
                 </div>
 
                 <h3 className="font-display text-xl sm:text-2xl font-semibold text-[#1B4332] leading-snug">
@@ -230,6 +255,7 @@ export function EventsSection({
           );
         })}
       </div>
+      )}
     </section>
   );
 }

@@ -1,5 +1,6 @@
 import { ChangeEvent, FormEvent, useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Bell,
   CheckCircle2,
   ImagePlus,
@@ -19,13 +20,14 @@ import {
   DriveEvent,
   PartnerInquiry,
   PartnerInquiryStatus,
+  ResetAppDataOptions,
   SiteSettings,
   UserProfile,
   UserRole,
 } from '../types/advocacy';
 import { ImageWithFallback } from './ImageWithFallback';
 
-export type AdminTab = 'cms' | 'about' | 'inquiries' | 'broadcast' | 'drives' | 'roles';
+export type AdminTab = 'cms' | 'about' | 'inquiries' | 'broadcast' | 'drives' | 'roles' | 'reset';
 
 interface AdminConsoleModalProps {
   isOpen: boolean;
@@ -49,6 +51,9 @@ interface AdminConsoleModalProps {
   onDeleteEvent: (eventId: string) => Promise<boolean>;
   onUpdateInquiryStatus: (inquiryId: string, status: PartnerInquiryStatus) => Promise<boolean>;
   onDeleteInquiry: (inquiryId: string) => Promise<boolean>;
+  onResetAppData: (
+    options: ResetAppDataOptions
+  ) => Promise<{ ok: boolean; syncedToCloud: boolean; error?: string }>;
   onNotify: (msg: string) => void;
 }
 
@@ -76,6 +81,7 @@ export function AdminConsoleModal({
   onDeleteEvent,
   onUpdateInquiryStatus,
   onDeleteInquiry,
+  onResetAppData,
   onNotify,
 }: AdminConsoleModalProps) {
   const [tab, setTab] = useState<AdminTab>(initialTab);
@@ -89,6 +95,16 @@ export function AdminConsoleModal({
   const [search, setSearch] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [confirmDeleteInquiryId, setConfirmDeleteInquiryId] = useState<string | null>(null);
+  const [resetOptions, setResetOptions] = useState<ResetAppDataOptions>({
+    resetImpact: true,
+    clearSites: true,
+    clearEvents: true,
+    clearNotifications: true,
+    clearInquiries: false,
+  });
+  const [resetConfirmText, setResetConfirmText] = useState('');
+  const [resetting, setResetting] = useState(false);
+  const [resetError, setResetError] = useState<string | null>(null);
 
   const portraitInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
@@ -97,6 +113,15 @@ export function AdminConsoleModal({
     if (isOpen) {
       setForm(settings);
       setTab(initialTab);
+      setResetConfirmText('');
+      setResetError(null);
+      setResetOptions({
+        resetImpact: true,
+        clearSites: true,
+        clearEvents: true,
+        clearNotifications: true,
+        clearInquiries: false,
+      });
     }
   }, [isOpen, settings, initialTab]);
 
@@ -259,13 +284,52 @@ export function AdminConsoleModal({
     onNotify(ok ? 'Inquiry deleted.' : 'Could not delete inquiry.');
   };
 
-  const tabs: { key: AdminTab; label: string; badge?: number }[] = [
+  const hasAnyResetSelected =
+    resetOptions.resetImpact ||
+    resetOptions.clearSites ||
+    resetOptions.clearEvents ||
+    resetOptions.clearNotifications ||
+    resetOptions.clearInquiries;
+
+  const handleResetAll = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!hasAnyResetSelected || resetConfirmText.trim() !== 'RESET' || resetting) return;
+    setResetting(true);
+    setResetError(null);
+    try {
+      const result = await onResetAppData(resetOptions);
+      if (result.ok) {
+        setResetConfirmText('');
+        onNotify(
+          result.syncedToCloud
+            ? 'Selected data reset to zero and synced live.'
+            : 'Selected data reset to zero locally.'
+        );
+      } else {
+        setResetError(result.error ?? 'Could not complete reset.');
+      }
+    } catch (err) {
+      setResetError(err instanceof Error ? err.message : 'Could not complete reset.');
+    } finally {
+      setResetting(false);
+    }
+  };
+
+  const handleRestoreSampleSites = async () => {
+    setSaving(true);
+    const ok = await onSaveSettings({ hideSampleSites: false });
+    setSaving(false);
+    onNotify(ok ? 'Sample completed sites are visible again.' : 'Could not restore sample sites.');
+  };
+
+  const tabs: { key: AdminTab; label: string; badge?: number; danger?: boolean }[] = [
     { key: 'cms', label: 'CMS & Social' },
     { key: 'about', label: 'About Advocate' },
     { key: 'inquiries', label: 'Inquiries', badge: newInquiriesCount },
     { key: 'broadcast', label: 'Send Alert' },
     { key: 'drives', label: 'Remove Drives' },
     { key: 'roles', label: 'Roles' },
+    { key: 'reset', label: 'Reset Data', danger: true },
   ];
 
   const adminEmailList = users
@@ -311,7 +375,13 @@ export function AdminConsoleModal({
                 type="button"
                 onClick={() => setTab(t.key)}
                 className={`min-h-[38px] px-3 rounded-lg text-xs sm:text-sm font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-                  tab === t.key ? 'bg-[#1B4332] text-white' : 'text-slate-600 hover:text-slate-900'
+                  tab === t.key
+                    ? t.danger
+                      ? 'bg-red-700 text-white'
+                      : 'bg-[#1B4332] text-white'
+                    : t.danger
+                      ? 'text-red-700 hover:bg-red-50'
+                      : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 <span>{t.label}</span>
@@ -946,6 +1016,182 @@ export function AdminConsoleModal({
                 ))}
               </div>
             )}
+          </div>
+        )}
+
+        {tab === 'reset' && (
+          <div className="p-6 space-y-5">
+            <div className="rounded-xl border border-red-200 bg-red-50/70 p-4 flex items-start gap-3">
+              <AlertTriangle className="w-5 h-5 text-red-700 shrink-0 mt-0.5" />
+              <div className="text-xs sm:text-sm text-red-900 space-y-1">
+                <p className="font-semibold">Fresh Start / Launch Reset</p>
+                <p className="text-red-800 leading-relaxed">
+                  Use this before launching to clear sample activity back to zero. Your{' '}
+                  <strong>Admin account, user profiles, CMS text, About Advocate photos, and social links</strong>{' '}
+                  are always preserved.
+                </p>
+              </div>
+            </div>
+
+            {settings.hideSampleSites && (
+              <div className="rounded-xl border border-[#D8F3DC] bg-[#ECFDF3] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <p className="text-xs sm:text-sm text-[#1B4332]">
+                  Sample completed locations are currently hidden for a clean launch.
+                </p>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={handleRestoreSampleSites}
+                  className="min-h-[38px] px-3.5 rounded-lg bg-white border border-[#1B4332]/25 hover:bg-slate-50 text-[#1B4332] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap self-start sm:self-auto"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Restore Sample Sites</span>
+                </button>
+              </div>
+            )}
+
+            <form onSubmit={handleResetAll} className="space-y-4">
+              <fieldset className="space-y-2.5">
+                <legend className="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1">
+                  Choose what to reset
+                </legend>
+
+                <label className="flex items-start gap-3 rounded-xl border border-slate-200 p-3.5 cursor-pointer hover:bg-slate-50">
+                  <input
+                    type="checkbox"
+                    checked={resetOptions.resetImpact}
+                    onChange={(e) =>
+                      setResetOptions((prev) => ({ ...prev, resetImpact: e.target.checked }))
+                    }
+                    className="mt-0.5 h-4 w-4 accent-red-700"
+                  />
+                  <span className="text-sm">
+                    <span className="font-semibold text-slate-900 block">
+                      Impact numbers &amp; field logs &rarr; 0
+                    </span>
+                    <span className="text-xs text-slate-500">
+                      Resets trash collected, seedlings planted, volunteers, drives completed, and clears field logs.
+                    </span>
+                  </span>
+                </label>
+
+                <label className="flex items-start gap-3 rounded-xl border border-slate-200 p-3.5 cursor-pointer hover:bg-slate-50">
+                  <input
+                    type="checkbox"
+                    checked={resetOptions.clearSites}
+                    onChange={(e) =>
+                      setResetOptions((prev) => ({ ...prev, clearSites: e.target.checked }))
+                    }
+                    className="mt-0.5 h-4 w-4 accent-red-700"
+                  />
+                  <span className="text-sm">
+                    <span className="font-semibold text-slate-900 block">
+                      Hide sample completed locations
+                    </span>
+                    <span className="text-xs text-slate-500">
+                      Removes the built-in Before &amp; After sample sites from the Completed Locations section and map.
+                    </span>
+                  </span>
+                </label>
+
+                <label className="flex items-start gap-3 rounded-xl border border-slate-200 p-3.5 cursor-pointer hover:bg-slate-50">
+                  <input
+                    type="checkbox"
+                    checked={resetOptions.clearEvents}
+                    onChange={(e) =>
+                      setResetOptions((prev) => ({ ...prev, clearEvents: e.target.checked }))
+                    }
+                    className="mt-0.5 h-4 w-4 accent-red-700"
+                  />
+                  <span className="text-sm">
+                    <span className="font-semibold text-slate-900 block">
+                      Delete all drives, RSVPs &amp; group chats ({events.length})
+                    </span>
+                    <span className="text-xs text-slate-500">
+                      Removes all posted drives along with their RSVPs, event photos, and chat messages.
+                    </span>
+                  </span>
+                </label>
+
+                <label className="flex items-start gap-3 rounded-xl border border-slate-200 p-3.5 cursor-pointer hover:bg-slate-50">
+                  <input
+                    type="checkbox"
+                    checked={resetOptions.clearNotifications}
+                    onChange={(e) =>
+                      setResetOptions((prev) => ({ ...prev, clearNotifications: e.target.checked }))
+                    }
+                    className="mt-0.5 h-4 w-4 accent-red-700"
+                  />
+                  <span className="text-sm">
+                    <span className="font-semibold text-slate-900 block">
+                      Clear sent broadcast alerts ({notifications.length})
+                    </span>
+                    <span className="text-xs text-slate-500">
+                      Removes previous announcement banners and notification history.
+                    </span>
+                  </span>
+                </label>
+
+                <label className="flex items-start gap-3 rounded-xl border border-slate-200 p-3.5 cursor-pointer hover:bg-slate-50">
+                  <input
+                    type="checkbox"
+                    checked={resetOptions.clearInquiries}
+                    onChange={(e) =>
+                      setResetOptions((prev) => ({ ...prev, clearInquiries: e.target.checked }))
+                    }
+                    className="mt-0.5 h-4 w-4 accent-red-700"
+                  />
+                  <span className="text-sm">
+                    <span className="font-semibold text-slate-900 block">
+                      Delete partnership inquiries ({partnerInquiries.length})
+                    </span>
+                    <span className="text-xs text-slate-500">
+                      Leave unchecked to keep real partner &amp; sponsor leads.
+                    </span>
+                  </span>
+                </label>
+              </fieldset>
+
+              <div>
+                <label
+                  htmlFor="reset-confirm-input"
+                  className="block text-xs font-medium text-slate-700 mb-1.5"
+                >
+                  Type <strong className="font-mono text-red-700">RESET</strong> to confirm
+                </label>
+                <input
+                  id="reset-confirm-input"
+                  type="text"
+                  autoComplete="off"
+                  value={resetConfirmText}
+                  onChange={(e) => setResetConfirmText(e.target.value)}
+                  placeholder="RESET"
+                  className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-red-600/30 focus:border-red-600"
+                />
+              </div>
+
+              {resetError && (
+                <div
+                  role="alert"
+                  className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs sm:text-sm text-red-800"
+                >
+                  {resetError}
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={!hasAnyResetSelected || resetConfirmText.trim() !== 'RESET' || resetting}
+                className="w-full min-h-[48px] rounded-xl bg-red-700 hover:bg-red-800 disabled:bg-slate-200 disabled:text-slate-500 disabled:cursor-not-allowed text-white text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer transition-colors"
+              >
+                {resetting ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <RotateCcw className="w-4 h-4" />
+                )}
+                <span>{resetting ? 'Resetting data...' : 'Reset Selected Data to Zero'}</span>
+              </button>
+            </form>
           </div>
         )}
       </div>

@@ -141,33 +141,51 @@ export function ImpactSitesSection({ sites }: ImpactSitesSectionProps) {
           </div>
 
           {/* Interactive segmented filter control */}
-          <div
-            role="tablist"
-            aria-label="Filter impact sites by category"
-            className="inline-flex flex-wrap sm:flex-nowrap items-center gap-1 p-1 rounded-xl bg-slate-100 self-start"
-          >
-            {FILTER_OPTIONS.map((option) => {
-              const isActive = activeFilter === option.value;
-              return (
-                <button
-                  key={option.value}
-                  type="button"
-                  role="tab"
-                  aria-selected={isActive}
-                  onClick={() => setActiveFilter(option.value)}
-                  className={`min-h-[40px] px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E] ${
-                    isActive
-                      ? 'bg-[#1B4332] text-white shadow-xs'
-                      : 'text-slate-600 hover:text-[#1B4332]'
-                  }`}
-                >
-                  {option.label}
-                </button>
-              );
-            })}
-          </div>
+          {sites.length > 0 && (
+            <div
+              role="tablist"
+              aria-label="Filter impact sites by category"
+              className="inline-flex flex-wrap sm:flex-nowrap items-center gap-1 p-1 rounded-xl bg-slate-100 self-start"
+            >
+              {FILTER_OPTIONS.map((option) => {
+                const isActive = activeFilter === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => setActiveFilter(option.value)}
+                    className={`min-h-[40px] px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E] ${
+                      isActive
+                        ? 'bg-[#1B4332] text-white shadow-xs'
+                        : 'text-slate-600 hover:text-[#1B4332]'
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
 
+        {sites.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-[#F8FAFC] px-6 py-12 text-center">
+            <h3 className="font-display text-lg font-semibold text-[#1B4332]">
+              No completed sites documented yet
+            </h3>
+            <p className="mt-1.5 text-sm text-slate-500 max-w-md mx-auto">
+              Once our upcoming drives wrap up, before-and-after restoration photos and impact counts will be published here.
+            </p>
+          </div>
+        ) : filteredSites.length === 0 ? (
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-[#F8FAFC] px-6 py-10 text-center">
+            <p className="text-sm text-slate-500">
+              No completed sites match this category yet.
+            </p>
+          </div>
+        ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 lg:gap-8">
           {filteredSites.map((site) => (
             <article
@@ -217,6 +235,7 @@ export function ImpactSitesSection({ sites }: ImpactSitesSectionProps) {
             </article>
           ))}
         </div>
+        )}
       </div>
     </section>
   );

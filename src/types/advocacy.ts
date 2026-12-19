@@ -152,6 +152,15 @@ export interface SiteSettings {
   tiktokUrl: string;
   contactEmail: string;
   footerText: string;
+  hideSampleSites: boolean;
+}
+
+export interface ResetAppDataOptions {
+  resetImpact: boolean;
+  clearSites: boolean;
+  clearEvents: boolean;
+  clearNotifications: boolean;
+  clearInquiries: boolean;
 }
 
 export interface BroadcastNotification {

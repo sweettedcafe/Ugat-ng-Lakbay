@@ -325,8 +325,9 @@ export function IlocosSurMapSection({
             </div>
             <button
               type="button"
+              disabled={pins.length === 0}
               onClick={handleFitAllPins}
-              className="min-h-[34px] px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-[#ECFDF3] text-[11px] font-semibold text-[#1B4332] inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+              className="min-h-[34px] px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-[#ECFDF3] disabled:opacity-45 disabled:cursor-not-allowed text-[11px] font-semibold text-[#1B4332] inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
             >
               <Maximize2 className="w-3 h-3" />
               <span>Fit All</span>
@@ -334,7 +335,16 @@ export function IlocosSurMapSection({
           </div>
 
           <div className="flex-1 overflow-y-auto divide-y divide-slate-100">
-            {pins.map((pin) => {
+            {pins.length === 0 ? (
+              <div className="px-5 py-10 text-center">
+                <MapPin className="w-6 h-6 text-slate-300 mx-auto mb-2" />
+                <p className="text-sm font-medium text-slate-600">No locations pinned yet</p>
+                <p className="text-xs text-slate-400 mt-1">
+                  Drives and completed sites will appear on the map once published.
+                </p>
+              </div>
+            ) : (
+            pins.map((pin) => {
               const isSelected = selectedPin?.id === pin.id;
               const isCoastal = pin.category === 'Coastal Cleanup';
               return (
@@ -375,7 +385,8 @@ export function IlocosSurMapSection({
                   </div>
                 </button>
               );
-            })}
+            })
+            )}
           </div>
         </aside>
 

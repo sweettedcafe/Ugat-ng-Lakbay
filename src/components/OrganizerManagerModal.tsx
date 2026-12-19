@@ -1,7 +1,7 @@
 import { ChangeEvent, FormEvent, useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { Camera, MapPin, PlusCircle, Trash2, X } from 'lucide-react';
+import { Camera, CheckCircle2, MapPin, PlusCircle, Share2, Trash2, X } from 'lucide-react';
 import { ILOCOS_SUR_MUNICIPALITIES } from '../data/seedData';
 import { CreateEventInput } from '../hooks/useAdvocacyStore';
 import { DriveCategory, DriveEvent, UserProfile } from '../types/advocacy';
@@ -12,6 +12,7 @@ interface OrganizerManagerModalProps {
   currentUser: UserProfile | null;
   onClose: () => void;
   onCreateEvent: (input: CreateEventInput) => Promise<DriveEvent | null>;
+  onShareEvent: (event: DriveEvent) => void;
   onDeleteEvent: (eventId: string) => Promise<boolean>;
   onCompleteEvent: (
     eventId: string,
@@ -32,12 +33,14 @@ export function OrganizerManagerModal({
   currentUser,
   onClose,
   onCreateEvent,
+  onShareEvent,
   onDeleteEvent,
   onCompleteEvent,
   onUploadImage,
   onNotify,
 }: OrganizerManagerModalProps) {
   const [tab, setTab] = useState<'create' | 'complete' | 'manage'>('create');
+  const [justCreated, setJustCreated] = useState<DriveEvent | null>(null);
 
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<DriveCategory>('Coastal Cleanup');
@@ -66,7 +69,11 @@ export function OrganizerManagerModal({
   const pickerMapRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!isOpen || tab !== 'create' || !pickerMapRef.current) return;
+    if (!isOpen) setJustCreated(null);
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen || tab !== 'create' || justCreated || !pickerMapRef.current) return;
 
     const map = L.map(pickerMapRef.current, {
       center: [pinCoords.lat, pinCoords.lng],
@@ -98,7 +105,7 @@ export function OrganizerManagerModal({
     return () => {
       map.remove();
     };
-  }, [isOpen, tab]);
+  }, [isOpen, tab, justCreated]);
 
   if (!isOpen || !currentUser) return null;
 
@@ -166,7 +173,7 @@ export function OrganizerManagerModal({
         setLocation('');
         setAssemblyPoint('');
         setDescription('');
-        onClose();
+        setJustCreated(created);
       }
     } catch (err: unknown) {
       onNotify(err instanceof Error ? err.message : 'Unable to create drive.');
@@ -272,12 +279,51 @@ export function OrganizerManagerModal({
                 tab === 'manage' ? 'bg-[#1B4332] text-white' : 'text-slate-600'
               }`}
             >
-              Remove Drives ({manageableEvents.length})
+              Manage Drives ({manageableEvents.length})
             </button>
           </div>
         </div>
 
-        {tab === 'create' && (
+        {tab === 'create' && justCreated && (
+          <div className="p-8 text-center space-y-4">
+            <div className="w-12 h-12 rounded-2xl bg-[#D8F3DC] text-[#1B4332] inline-flex items-center justify-center">
+              <CheckCircle2 className="w-6 h-6" />
+            </div>
+            <h4 className="font-display text-2xl font-semibold text-[#1B4332]">
+              Drive Published!
+            </h4>
+            <p className="text-sm text-slate-600 max-w-sm mx-auto leading-relaxed">
+              <strong>{justCreated.title}</strong> is now live with its own private group chat. Share it on Facebook or Instagram to invite volunteers right away.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const evt = justCreated;
+                  setJustCreated(null);
+                  onClose();
+                  onShareEvent(evt);
+                }}
+                className="min-h-[44px] px-5 rounded-xl bg-[#1B4332] hover:bg-[#122E22] text-white text-sm font-semibold inline-flex items-center gap-2 cursor-pointer"
+              >
+                <Share2 className="w-4 h-4" />
+                <span>Share to Social Media</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setJustCreated(null);
+                  onClose();
+                }}
+                className="min-h-[44px] px-5 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-50 text-sm font-semibold cursor-pointer"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        )}
+
+        {tab === 'create' && !justCreated && (
           <form onSubmit={handleCreateSubmit} className="p-6 space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
@@ -508,33 +554,44 @@ export function OrganizerManagerModal({
                       {evt.dateLabel} · {evt.municipality}
                     </p>
                   </div>
-                  {confirmDeleteId === evt.id ? (
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => handleConfirmDelete(evt.id)}
-                        className="min-h-[38px] px-3 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer"
-                      >
-                        Confirm Remove
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteId(null)}
-                        className="min-h-[38px] px-3 rounded-lg bg-slate-100 text-slate-700 text-xs font-medium cursor-pointer"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  ) : (
+                  <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
                     <button
                       type="button"
-                      onClick={() => setConfirmDeleteId(evt.id)}
-                      className="min-h-[38px] px-3 rounded-lg border border-red-200 text-red-700 hover:bg-red-50 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
+                      onClick={() => onShareEvent(evt)}
+                      className="min-h-[38px] px-3 rounded-lg bg-[#ECFDF3] border border-[#D8F3DC] text-[#1B4332] hover:bg-[#D8F3DC] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
-                      <span>Delete Drive</span>
+                      <Share2 className="w-3.5 h-3.5" />
+                      <span>Share</span>
                     </button>
-                  )}
+
+                    {confirmDeleteId === evt.id ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleConfirmDelete(evt.id)}
+                          className="min-h-[38px] px-3 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer"
+                        >
+                          Confirm Remove
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteId(null)}
+                          className="min-h-[38px] px-3 rounded-lg bg-slate-100 text-slate-700 text-xs font-medium cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(evt.id)}
+                        className="min-h-[38px] px-3 rounded-lg border border-red-200 text-red-700 hover:bg-red-50 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Delete Drive</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               ))
             )}
