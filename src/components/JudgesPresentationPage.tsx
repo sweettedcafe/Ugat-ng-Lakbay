@@ -7,6 +7,7 @@ import {
   Copy,
   Download,
   ExternalLink,
+  Film,
   Handshake,
   Leaf,
   MapPin,
@@ -30,6 +31,7 @@ import {
 } from '../types/advocacy';
 import { TREE_STAGES } from './LivingTreeCard';
 import { ImageWithFallback } from './ImageWithFallback';
+import { PromoVideoModal } from './PromoVideoModal';
 
 const DEFAULT_LIVE_URL = 'https://ugat-ng-lakbay-drab.vercel.app';
 const QR_URL_STORAGE_KEY = 'ugat_present_qr_url_v1';
@@ -93,6 +95,13 @@ export function JudgesPresentationPage({
     }
   }, [isAdmin, showNotes]);
   const [qrModalOpen, setQrModalOpen] = useState(false);
+  const [promoVideoOpen, setPromoVideoOpen] = useState(false);
+
+  useEffect(() => {
+    if (!isAdmin && promoVideoOpen) {
+      setPromoVideoOpen(false);
+    }
+  }, [isAdmin, promoVideoOpen]);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [qrUrl, setQrUrl] = useState<string>(getInitialQrUrl);
   const [copied, setCopied] = useState(false);
@@ -119,10 +128,14 @@ export function JudgesPresentationPage({
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement | null)?.tagName === 'INPUT') return;
       if (e.key === 'Escape') {
+        if (promoVideoOpen) {
+          setPromoVideoOpen(false);
+          return;
+        }
         if (qrModalOpen) setQrModalOpen(false);
         return;
       }
-      if (qrModalOpen) return;
+      if (qrModalOpen || promoVideoOpen) return;
       if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') {
         e.preventDefault();
         goNext();
@@ -133,7 +146,7 @@ export function JudgesPresentationPage({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [goNext, goPrev, qrModalOpen]);
+  }, [goNext, goPrev, qrModalOpen, promoVideoOpen]);
 
   useEffect(() => {
     const onFsChange = () => {
@@ -230,7 +243,7 @@ export function JudgesPresentationPage({
         touchStartX.current = e.touches[0]?.clientX ?? null;
       }}
       onTouchEnd={(e) => {
-        if (touchStartX.current === null || qrModalOpen) return;
+        if (touchStartX.current === null || qrModalOpen || promoVideoOpen) return;
         const deltaX = (e.changedTouches[0]?.clientX ?? 0) - touchStartX.current;
         if (deltaX < -60) goNext();
         else if (deltaX > 60) goPrev();
@@ -286,13 +299,23 @@ export function JudgesPresentationPage({
               <span className="hidden sm:inline">Notes</span>
             </button>
           )}
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => setPromoVideoOpen(true)}
+              className="min-h-[38px] px-3 rounded-xl bg-[#1B4332] hover:bg-[#122E22] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Film className="w-3.5 h-3.5" />
+              <span>Promo Video</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setQrModalOpen(true)}
             className="min-h-[38px] px-3 rounded-xl bg-[#0F766E] hover:bg-[#0D5E58] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
           >
             <QrCode className="w-3.5 h-3.5" />
-            <span>QR Code</span>
+            <span className="hidden sm:inline">QR Code</span>
           </button>
           <button
             type="button"
@@ -740,6 +763,16 @@ export function JudgesPresentationPage({
                       {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
                       <span>{copied ? 'Copied' : 'Copy Link'}</span>
                     </button>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => setPromoVideoOpen(true)}
+                        className="min-h-[46px] px-5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
+                      >
+                        <Film className="w-4 h-4" />
+                        <span>Promo Video</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={onExit}
@@ -920,6 +953,18 @@ export function JudgesPresentationPage({
             </div>
           </div>
         </div>
+      )}
+
+      {isAdmin && (
+        <PromoVideoModal
+          isOpen={promoVideoOpen}
+          settings={settings}
+          metrics={metrics}
+          qrUrl={safeQrValue}
+          onQrUrlChange={setQrUrl}
+          onClose={() => setPromoVideoOpen(false)}
+          onNotify={onNotify}
+        />
       )}
     </div>
   );
