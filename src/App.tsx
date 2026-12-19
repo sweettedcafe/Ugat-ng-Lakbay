@@ -73,6 +73,7 @@ export default function App() {
     communityReactions,
     communityComments,
     communityCommentReactions,
+    treeWaterings,
     publicProfiles,
     signInWithGoogle,
     signOut,
@@ -98,6 +99,7 @@ export default function App() {
     addCommunityComment,
     deleteCommunityComment,
     toggleCommunityCommentReaction,
+    waterVolunteerTree,
   } = useAdvocacyStore(handleRealtimeAlert, handleNewPartnerInquiry);
 
   const [quickLogOpen, setQuickLogOpen] = useState(false);
@@ -345,6 +347,65 @@ export default function App() {
     communityCommentReactions,
   ]);
 
+  const getUserParticipatingEvents = useCallback(
+    (userId: string) => {
+      return events.filter(
+        (evt) =>
+          evt.createdBy === userId ||
+          rsvps.some((r) => r.eventId === evt.id && r.userId === userId)
+      );
+    },
+    [events, rsvps]
+  );
+
+  const buildTreeSummary = useCallback(
+    (ownerId: string | null) => {
+      if (!ownerId) {
+        return { wateringsCount: 0, joinedDrivesCount: 0, waterableDrives: [] };
+      }
+      const ownerEvents = getUserParticipatingEvents(ownerId);
+      const wateringsCount = treeWaterings.filter((w) => w.ownerId === ownerId).length;
+      const waterableEvents = currentUser
+        ? currentUser.id === ownerId
+          ? ownerEvents
+          : ownerEvents.filter(
+              (evt) =>
+                evt.createdBy === currentUser.id ||
+                rsvps.some((r) => r.eventId === evt.id && r.userId === currentUser.id)
+            )
+        : [];
+
+      const waterableDrives = waterableEvents.map((evt) => ({
+        event: evt,
+        alreadyWatered: currentUser
+          ? treeWaterings.some(
+              (w) =>
+                w.ownerId === ownerId &&
+                w.watererId === currentUser.id &&
+                w.eventId === evt.id
+            )
+          : false,
+      }));
+
+      return {
+        wateringsCount,
+        joinedDrivesCount: ownerEvents.length,
+        waterableDrives,
+      };
+    },
+    [getUserParticipatingEvents, treeWaterings, currentUser, rsvps]
+  );
+
+  const myTreeSummary = useMemo(
+    () => buildTreeSummary(currentUser?.id ?? null),
+    [buildTreeSummary, currentUser?.id]
+  );
+
+  const selectedVolunteerTreeSummary = useMemo(
+    () => buildTreeSummary(selectedVolunteerId),
+    [buildTreeSummary, selectedVolunteerId]
+  );
+
   const handleViewAllPostsByAuthor = useCallback(
     (authorId: string, authorName: string) => {
       setCommunityAuthorFilter({ id: authorId, name: authorName });
@@ -532,6 +593,14 @@ export default function App() {
         isOpen={profileModalOpen}
         user={currentUser}
         rsvps={rsvps}
+        treeWateringsCount={myTreeSummary.wateringsCount}
+        joinedDrivesCount={myTreeSummary.joinedDrivesCount}
+        waterableDrives={myTreeSummary.waterableDrives}
+        onWaterForDrive={(eventId) =>
+          currentUser
+            ? waterVolunteerTree(currentUser.id, eventId)
+            : Promise.resolve({ ok: false, error: 'Please sign in first.' })
+        }
         onClose={() => setProfileModalOpen(false)}
         onUpdateProfile={updateCurrentProfile}
         onUploadAvatar={uploadImageToBucket}
@@ -553,6 +622,7 @@ export default function App() {
         currentUser={currentUser}
         onClose={() => setChatModalOpen(false)}
         onSendMessage={sendChatMessage}
+        onSelectVolunteer={(volunteerId) => setSelectedVolunteerId(volunteerId)}
         onPromptSignIn={() => setAuthModalOpen(true)}
         onNotify={notify}
       />
@@ -630,11 +700,21 @@ export default function App() {
       <VolunteerProfileModal
         isOpen={Boolean(selectedVolunteerId && resolvedVolunteerProfile)}
         profile={resolvedVolunteerProfile}
+        isOwnProfile={Boolean(currentUser && selectedVolunteerId === currentUser.id)}
         posts={volunteerStats.posts}
         commentsCount={volunteerStats.commentsCount}
         ecoBoostsReceived={volunteerStats.ecoBoostsReceived}
+        treeWateringsCount={selectedVolunteerTreeSummary.wateringsCount}
+        joinedDrivesCount={selectedVolunteerTreeSummary.joinedDrivesCount}
+        waterableDrives={selectedVolunteerTreeSummary.waterableDrives}
+        onWaterForDrive={(eventId) =>
+          selectedVolunteerId
+            ? waterVolunteerTree(selectedVolunteerId, eventId)
+            : Promise.resolve({ ok: false, error: 'Profile not found.' })
+        }
         onClose={() => setSelectedVolunteerId(null)}
         onViewAllPosts={handleViewAllPostsByAuthor}
+        onNotify={notify}
       />
 
       <OfflineIndicator />

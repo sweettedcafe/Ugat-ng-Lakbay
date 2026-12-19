@@ -1,12 +1,17 @@
 import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
-import { Award, Camera, LogOut, MessageCircle, X } from 'lucide-react';
+import { Award, Camera, LogOut, Maximize2, MessageCircle, X } from 'lucide-react';
 import { ILOCOS_SUR_MUNICIPALITIES } from '../data/seedData';
 import { RsvpRecord, UserProfile } from '../types/advocacy';
+import { LivingTreeCard, WaterableDriveItem } from './LivingTreeCard';
 
 interface ProfileModalProps {
   isOpen: boolean;
   user: UserProfile | null;
   rsvps: RsvpRecord[];
+  treeWateringsCount: number;
+  joinedDrivesCount: number;
+  waterableDrives: WaterableDriveItem[];
+  onWaterForDrive: (eventId: string) => Promise<{ ok: boolean; error?: string }>;
   onClose: () => void;
   onUpdateProfile: (
     patch: Partial<Pick<UserProfile, 'fullName' | 'bio' | 'municipality' | 'barangay' | 'avatarUrl'>>
@@ -22,6 +27,10 @@ export function ProfileModal({
   isOpen,
   user,
   rsvps,
+  treeWateringsCount,
+  joinedDrivesCount,
+  waterableDrives,
+  onWaterForDrive,
   onClose,
   onUpdateProfile,
   onUploadAvatar,
@@ -35,6 +44,7 @@ export function ProfileModal({
   const [municipality, setMunicipality] = useState('Vigan City');
   const [barangay, setBarangay] = useState('');
   const [uploading, setUploading] = useState(false);
+  const [avatarLightboxOpen, setAvatarLightboxOpen] = useState(false);
 
   useEffect(() => {
     if (user && isOpen) {
@@ -43,7 +53,17 @@ export function ProfileModal({
       setMunicipality(user.municipality || 'Vigan City');
       setBarangay(user.barangay || '');
     }
+    if (!isOpen) setAvatarLightboxOpen(false);
   }, [user, isOpen]);
+
+  useEffect(() => {
+    if (!isOpen || !avatarLightboxOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAvatarLightboxOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, avatarLightboxOpen]);
 
   if (!isOpen || !user) return null;
 
@@ -111,11 +131,24 @@ export function ProfileModal({
           <div className="flex flex-col sm:flex-row sm:items-center gap-5">
             <div className="relative self-start">
               {user.avatarUrl ? (
-                <img
-                  src={user.avatarUrl}
-                  alt={user.fullName}
-                  className="w-20 h-20 rounded-2xl object-cover border border-slate-200"
-                />
+                <button
+                  type="button"
+                  onClick={() => setAvatarLightboxOpen(true)}
+                  aria-label="View full profile photo"
+                  className="group relative rounded-2xl block cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E]"
+                >
+                  <img
+                    src={user.avatarUrl}
+                    alt={user.fullName}
+                    className="w-20 h-20 rounded-2xl object-cover object-top border border-slate-200 block"
+                  />
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-1 right-1 w-5 h-5 rounded-md bg-slate-950/60 text-white inline-flex items-center justify-center opacity-0 group-hover:opacity-100 transition"
+                  >
+                    <Maximize2 className="w-3 h-3" />
+                  </span>
+                </button>
               ) : (
                 <div className="w-20 h-20 rounded-2xl bg-[#1B4332] text-[#D8F3DC] font-display text-2xl font-semibold flex items-center justify-center">
                   {(user.fullName || 'U').slice(0, 1).toUpperCase()}
@@ -155,6 +188,18 @@ export function ProfileModal({
               </div>
             </div>
           </div>
+
+          {/* My Living Tree */}
+          <LivingTreeCard
+            ownerFirstName={(user.fullName || 'My').trim().split(/\s+/)[0] || 'My'}
+            isOwnProfile
+            wateringsCount={treeWateringsCount}
+            joinedDrivesCount={joinedDrivesCount}
+            waterableDrives={waterableDrives}
+            onWaterForDrive={onWaterForDrive}
+            onNotify={onNotify}
+            compact
+          />
 
           <form onSubmit={handleSave} className="space-y-3.5">
             <div>
@@ -275,6 +320,33 @@ export function ProfileModal({
           </div>
         </div>
       </div>
+
+      {/* Full-Size Avatar Lightbox */}
+      {avatarLightboxOpen && user.avatarUrl && (
+        <div
+          className="fixed inset-0 z-[80] bg-slate-950/90 backdrop-blur-sm flex flex-col items-center justify-center p-4 animate-modal-enter"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Full profile picture"
+          onClick={() => setAvatarLightboxOpen(false)}
+        >
+          <button
+            type="button"
+            aria-label="Close full profile picture"
+            onClick={() => setAvatarLightboxOpen(false)}
+            className="absolute top-4 right-4 w-11 h-11 rounded-full bg-white/15 hover:bg-white/25 text-white inline-flex items-center justify-center cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <img
+            src={user.avatarUrl}
+            alt={user.fullName}
+            onClick={(e) => e.stopPropagation()}
+            className="max-w-[92vw] max-h-[80vh] rounded-3xl object-contain shadow-2xl border border-white/10"
+          />
+          <p className="mt-4 text-sm font-semibold text-white/90">{user.fullName}</p>
+        </div>
+      )}
     </div>
   );
 }

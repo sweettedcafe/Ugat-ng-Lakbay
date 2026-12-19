@@ -29,6 +29,7 @@ import {
   ResetAppDataOptions,
   RsvpRecord,
   SiteSettings,
+  TreeWateringRecord,
   UserProfile,
   UserRole,
 } from '../types/advocacy';
@@ -51,6 +52,7 @@ const STORAGE_KEYS = {
   communityReactions: 'ugat_community_reactions_v1',
   communityComments: 'ugat_community_comments_v1',
   communityCommentReactions: 'ugat_community_comment_reactions_v1',
+  treeWaterings: 'ugat_tree_waterings_v1',
 } as const;
 
 function readStorage<T>(key: string, fallback: T): T {
@@ -241,6 +243,9 @@ export function useAdvocacyStore(
   const [communityCommentReactions, setCommunityCommentReactions] = useState<
     CommunityCommentReaction[]
   >(() => readStorage(STORAGE_KEYS.communityCommentReactions, []));
+  const [treeWaterings, setTreeWaterings] = useState<TreeWateringRecord[]>(() =>
+    readStorage(STORAGE_KEYS.treeWaterings, [])
+  );
   const [publicProfiles, setPublicProfiles] = useState<PublicVolunteerProfile[]>([]);
 
   const alertCallbackRef = useRef(onRealtimeAlert);
@@ -266,6 +271,7 @@ export function useAdvocacyStore(
     () => writeStorage(STORAGE_KEYS.communityCommentReactions, communityCommentReactions),
     [communityCommentReactions]
   );
+  useEffect(() => writeStorage(STORAGE_KEYS.treeWaterings, treeWaterings), [treeWaterings]);
 
   const mapProfile = (row: Record<string, any>): UserProfile => ({
     id: row.id,
@@ -295,6 +301,7 @@ export function useAdvocacyStore(
       cCommentsRes,
       cCommentReactsRes,
       publicProfilesRes,
+      treeWateringsRes,
     ] = await Promise.all([
       client.from('site_settings').select('*').eq('id', 1).maybeSingle(),
       client.from('events').select('*').order('event_date', { ascending: true }),
@@ -306,6 +313,7 @@ export function useAdvocacyStore(
       client.from('community_comments').select('*').order('created_at', { ascending: true }).limit(1000),
       client.from('community_comment_reactions').select('*'),
       client.rpc('get_public_profiles'),
+      client.from('volunteer_tree_waterings').select('*').order('created_at', { ascending: false }),
     ]);
 
     if (settingsRes.data) {
@@ -523,6 +531,18 @@ export function useAdvocacyStore(
           totalTrashKg: Number(p.total_trash_kg ?? 0),
           totalSeedlingsPlanted: Number(p.total_seedlings_planted ?? 0),
           createdAt: p.created_at || undefined,
+        }))
+      );
+    }
+
+    if (treeWateringsRes.data && !treeWateringsRes.error) {
+      setTreeWaterings(
+        treeWateringsRes.data.map((w: Record<string, any>) => ({
+          id: w.id,
+          ownerId: w.owner_id,
+          watererId: w.waterer_id,
+          eventId: w.event_id,
+          createdAt: w.created_at,
         }))
       );
     }
@@ -813,6 +833,15 @@ export function useAdvocacyStore(
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'community_comment_reactions' },
+        () => {
+          client.auth.getSession().then(({ data }) => {
+            loadSupabaseData(data.session?.user?.id ?? null);
+          });
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'volunteer_tree_waterings' },
         () => {
           client.auth.getSession().then(({ data }) => {
             loadSupabaseData(data.session?.user?.id ?? null);
@@ -2112,6 +2141,95 @@ export function useAdvocacyStore(
     [currentUser, communityCommentReactions]
   );
 
+  const waterVolunteerTree = useCallback(
+    async (
+      ownerId: string,
+      eventId: string
+    ): Promise<{ ok: boolean; error?: string }> => {
+      if (!currentUser) {
+        return { ok: false, error: 'Please sign in with Google to water trees.' };
+      }
+
+      const targetEvent = events.find((e) => e.id === eventId);
+      if (!targetEvent) {
+        return { ok: false, error: 'That drive or event was not found.' };
+      }
+
+      const isParticipant = (userId: string) =>
+        targetEvent.createdBy === userId ||
+        rsvps.some((r) => r.eventId === eventId && r.userId === userId);
+
+      if (!isParticipant(currentUser.id) || !isParticipant(ownerId)) {
+        return {
+          ok: false,
+          error: 'Both volunteers must join or organize this drive to water the tree.',
+        };
+      }
+
+      const alreadyDone = treeWaterings.some(
+        (w) => w.ownerId === ownerId && w.watererId === currentUser.id && w.eventId === eventId
+      );
+      if (alreadyDone) {
+        return { ok: false, error: 'You already watered this tree for that drive.' };
+      }
+
+      const optimistic: TreeWateringRecord = {
+        id: `tw-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        ownerId,
+        watererId: currentUser.id,
+        eventId,
+        createdAt: new Date().toISOString(),
+      };
+      setTreeWaterings((prev) => [optimistic, ...prev]);
+
+      if (isSupabaseConfigured && supabase) {
+        const { data, error } = await supabase
+          .from('volunteer_tree_waterings')
+          .insert({
+            owner_id: ownerId,
+            waterer_id: currentUser.id,
+            event_id: eventId,
+          })
+          .select('*')
+          .single();
+
+        if (error || !data) {
+          setTreeWaterings((prev) => prev.filter((w) => w.id !== optimistic.id));
+          if (error?.code === '23505') {
+            return { ok: false, error: 'You already watered this tree for that drive.' };
+          }
+          if (error?.code === '42P01') {
+            return {
+              ok: false,
+              error: 'Living tree table is missing — please run the latest supabase/schema.sql.',
+            };
+          }
+          return {
+            ok: false,
+            error: error?.message || 'Could not water tree right now. Please try again.',
+          };
+        }
+
+        setTreeWaterings((prev) =>
+          prev.map((w) =>
+            w.id === optimistic.id
+              ? {
+                  id: data.id,
+                  ownerId: data.owner_id,
+                  watererId: data.waterer_id,
+                  eventId: data.event_id,
+                  createdAt: data.created_at,
+                }
+              : w
+          )
+        );
+      }
+
+      return { ok: true };
+    },
+    [currentUser, events, rsvps, treeWaterings]
+  );
+
   const newInquiriesCount = useMemo(
     () => partnerInquiries.filter((inq) => inq.status === 'new').length,
     [partnerInquiries]
@@ -2136,6 +2254,7 @@ export function useAdvocacyStore(
     communityReactions,
     communityComments,
     communityCommentReactions,
+    treeWaterings,
     publicProfiles,
     isSupabaseConfigured,
     signInWithGoogle,
@@ -2162,5 +2281,6 @@ export function useAdvocacyStore(
     addCommunityComment,
     deleteCommunityComment,
     toggleCommunityCommentReaction,
+    waterVolunteerTree,
   };
 }

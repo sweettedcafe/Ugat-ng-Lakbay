@@ -239,3 +239,11 @@ export interface PublicVolunteerProfile {
   totalSeedlingsPlanted: number;
   createdAt?: string;
 }
+
+export interface TreeWateringRecord {
+  id: string;
+  ownerId: string;
+  watererId: string;
+  eventId: string;
+  createdAt: string;
+}

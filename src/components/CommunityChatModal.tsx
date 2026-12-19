@@ -10,6 +10,7 @@ interface CommunityChatModalProps {
   currentUser: UserProfile | null;
   onClose: () => void;
   onSendMessage: (roomId: string, body: string, imageFile?: File | null) => Promise<ChatMessage | null>;
+  onSelectVolunteer?: (volunteerId: string) => void;
   onPromptSignIn: () => void;
   onNotify: (msg: string) => void;
 }
@@ -22,6 +23,7 @@ export function CommunityChatModal({
   currentUser,
   onClose,
   onSendMessage,
+  onSelectVolunteer,
   onPromptSignIn,
   onNotify,
 }: CommunityChatModalProps) {
@@ -238,7 +240,17 @@ export function CommunityChatModal({
                       >
                         {!isMine && (
                           <p className="text-[11px] text-slate-500 mb-1 px-1">
-                            <span className="font-semibold text-slate-700">{msg.senderName}</span>
+                            {onSelectVolunteer ? (
+                              <button
+                                type="button"
+                                onClick={() => onSelectVolunteer(msg.senderId)}
+                                className="font-semibold text-[#1B4332] hover:text-[#0F766E] hover:underline cursor-pointer"
+                              >
+                                {msg.senderName}
+                              </button>
+                            ) : (
+                              <span className="font-semibold text-slate-700">{msg.senderName}</span>
+                            )}
                             {msg.senderRole === 'admin' && <span> · Admin</span>}
                           </p>
                         )}

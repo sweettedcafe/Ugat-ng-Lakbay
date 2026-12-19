@@ -766,5 +766,58 @@ create policy "Owners or admins delete community photos" on storage.objects
     bucket_id = 'community-photos' and ((storage.foldername(name))[1] = auth.uid()::text or public.is_admin())
   );
 
+-- =====================================================================
+-- 12. VOLUNTEER & ORGANIZER LIVING TREES (Water once per shared drive)
+-- =====================================================================
+
+create or replace function public.is_event_participant(p_event_id uuid, p_user_id uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from public.events
+    where id = p_event_id and created_by = p_user_id
+  )
+  or exists (
+    select 1 from public.rsvps
+    where event_id = p_event_id
+      and user_id = p_user_id
+      and status in ('confirmed', 'attended')
+  );
+$$;
+
+create table if not exists public.volunteer_tree_waterings (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references public.profiles (id) on delete cascade,
+  waterer_id uuid not null references public.profiles (id) on delete cascade,
+  event_id uuid not null references public.events (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  unique (owner_id, waterer_id, event_id)
+);
+
+create index if not exists idx_tree_waterings_owner on public.volunteer_tree_waterings (owner_id);
+create index if not exists idx_tree_waterings_event on public.volunteer_tree_waterings (event_id);
+
+alter table public.volunteer_tree_waterings enable row level security;
+
+drop policy if exists "Tree waterings publicly readable" on public.volunteer_tree_waterings;
+create policy "Tree waterings publicly readable" on public.volunteer_tree_waterings
+  for select using (true);
+
+drop policy if exists "Event participants can water trees once per drive" on public.volunteer_tree_waterings;
+create policy "Event participants can water trees once per drive" on public.volunteer_tree_waterings
+  for insert to authenticated with check (
+    waterer_id = auth.uid()
+    and public.is_event_participant(event_id, auth.uid())
+    and public.is_event_participant(event_id, owner_id)
+  );
+
+drop policy if exists "Admins delete tree waterings" on public.volunteer_tree_waterings;
+create policy "Admins delete tree waterings" on public.volunteer_tree_waterings
+  for delete to authenticated using (public.is_admin());
+
+do $$
+begin
+  alter publication supabase_realtime add table public.volunteer_tree_waterings;
+exception when duplicate_object then null; end $$;
+
 -- AFTER YOUR FIRST GOOGLE SIGN-IN, PROMOTE YOURSELF TO ADMIN:
 -- update public.profiles set role = 'admin' where email = 'baitajay25@gmail.com';
