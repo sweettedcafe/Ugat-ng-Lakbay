@@ -5,9 +5,10 @@ import { SiteSettings } from '../types/advocacy';
 interface FooterProps {
   settings: SiteSettings;
   onPartnerClick: () => void;
+  onOpenPresentation?: () => void;
 }
 
-export function Footer({ settings, onPartnerClick }: FooterProps) {
+export function Footer({ settings, onPartnerClick, onOpenPresentation }: FooterProps) {
   const safeFacebook = isSafeHttpUrl(settings.facebookUrl)
     ? settings.facebookUrl
     : 'https://facebook.com';
@@ -67,6 +68,17 @@ export function Footer({ settings, onPartnerClick }: FooterProps) {
               <li><a href="#map" className="hover:text-white transition-colors">Impact Map</a></li>
               <li><a href="#sites" className="hover:text-white transition-colors">Ilocos Sur Sites</a></li>
               <li><a href="#about" className="hover:text-white transition-colors">About the Advocate</a></li>
+              {onOpenPresentation && (
+                <li>
+                  <button
+                    type="button"
+                    onClick={onOpenPresentation}
+                    className="hover:text-white text-[#D8F3DC] font-medium transition-colors cursor-pointer"
+                  >
+                    Judges Presentation &amp; QR
+                  </button>
+                </li>
+              )}
             </ul>
           </div>
 

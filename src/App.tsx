@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Bell, Check, PlusSquare, Shield } from 'lucide-react';
+import { Bell, Check, PlusSquare, Presentation, Shield } from 'lucide-react';
 import { AdminConsoleModal, AdminTab } from './components/AdminConsoleModal';
 import { AdvocateSection } from './components/AdvocateSection';
 import { AuthModal } from './components/AuthModal';
@@ -21,6 +21,7 @@ import { QuickImpactModal } from './components/QuickImpactModal';
 import { RsvpModal } from './components/RsvpModal';
 import { ShareDriveModal } from './components/ShareDriveModal';
 import { VolunteerProfileModal } from './components/VolunteerProfileModal';
+import { JudgesPresentationPage } from './components/JudgesPresentationPage';
 import { IMPACT_SITES } from './data/seedData';
 import { useAdvocacyStore } from './hooks/useAdvocacyStore';
 import {
@@ -36,6 +37,9 @@ function readInitialPage(): AppPage {
   if (typeof window === 'undefined') return 'home';
   const path = window.location.pathname.replace(/\/+$/, '');
   const hash = window.location.hash.toLowerCase();
+  if (path === '/present' || hash === '#present' || hash === '#/present') {
+    return 'present';
+  }
   if (path === '/community' || hash === '#community' || hash === '#/community') {
     return 'community';
   }
@@ -142,6 +146,13 @@ export default function App() {
 
   const handleNavigate = useCallback((page: AppPage, hash?: string) => {
     setActivePage(page);
+    if (page === 'present') {
+      if (window.location.pathname !== '/present') {
+        window.history.pushState({ page: 'present' }, '', '/present');
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
     if (page === 'community') {
       if (window.location.pathname !== '/community') {
         window.history.pushState({ page: 'community' }, '', '/community');
@@ -422,6 +433,34 @@ export default function App() {
   const activeBanner = liveAlert ?? (unreadNotificationsCount > 0 ? notifications[0] : null);
   const isAdmin = currentUser?.role === 'admin';
 
+  if (activePage === 'present') {
+    return (
+      <>
+        <JudgesPresentationPage
+          settings={siteSettings}
+          metrics={metrics}
+          events={events}
+          communityPostsCount={communityPosts.length}
+          treeWateringsCount={treeWaterings.length}
+          onExit={() => handleNavigate('home', '#top')}
+          onNotify={notify}
+        />
+        {toast && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="fixed bottom-20 left-1/2 -translate-x-1/2 z-[80] max-w-[92vw] sm:max-w-md px-4 py-3 rounded-xl bg-[#122E22] text-white text-sm font-medium shadow-lg border border-[#D8F3DC]/20 flex items-center gap-2.5 animate-modal-enter"
+          >
+            <span className="w-5 h-5 rounded-full bg-[#D8F3DC] text-[#122E22] inline-flex items-center justify-center shrink-0">
+              <Check className="w-3.5 h-3.5" strokeWidth={2.5} />
+            </span>
+            <span className="leading-snug">{toast}</span>
+          </div>
+        )}
+      </>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex flex-col">
       <Navbar
@@ -505,6 +544,15 @@ export default function App() {
 
                   <button
                     type="button"
+                    onClick={() => handleNavigate('present')}
+                    className="min-h-[40px] px-4 py-1.5 rounded-xl bg-white hover:bg-[#ECFDF3] border border-[#1B4332]/25 text-[#1B4332] text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
+                  >
+                    <Presentation className="w-4 h-4 text-[#0F766E]" />
+                    <span>Present &amp; QR</span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={handleOpenAddDrive}
                     className="min-h-[40px] px-4 py-1.5 rounded-xl bg-[#0F766E] hover:bg-[#0D5E58] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
                   >
@@ -580,6 +628,7 @@ export default function App() {
       <Footer
         settings={siteSettings}
         onPartnerClick={() => setPartnerModalOpen(true)}
+        onOpenPresentation={() => handleNavigate('present')}
       />
 
       {/* Modals */}

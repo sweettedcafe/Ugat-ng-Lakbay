@@ -3,7 +3,7 @@ import { Bell, LogIn, Menu, MessageCircle, Sprout, X } from 'lucide-react';
 import { ADVOCACY_NAME } from '../data/seedData';
 import { BroadcastNotification, UserProfile } from '../types/advocacy';
 
-export type AppPage = 'home' | 'community';
+export type AppPage = 'home' | 'community' | 'present';
 
 interface NavbarProps {
   currentUser: UserProfile | null;
