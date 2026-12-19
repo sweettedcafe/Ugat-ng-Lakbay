@@ -576,5 +576,129 @@ create policy "Members upload chat photos" on storage.objects for insert to auth
   bucket_id = 'chat-photos' and (public.is_admin() or public.is_room_member(((storage.foldername(name))[1])::uuid))
 );
 
+-- =====================================================================
+-- 11. COMMUNITY FEED (Environmental-only posts, eco reactions, comments)
+-- =====================================================================
+
+create table if not exists public.community_posts (
+  id uuid primary key default gen_random_uuid(),
+  author_id uuid not null references public.profiles (id) on delete cascade,
+  author_name text not null default '',
+  author_avatar_url text,
+  author_role text not null default 'volunteer_organizer',
+  topic text not null default 'Coastal Cleanup' check (
+    topic in (
+      'Coastal Cleanup',
+      'Tree & Mangrove',
+      'Zero Waste & Recycling',
+      'Wildlife & Nature',
+      'Eco Tip',
+      'Community Drive'
+    )
+  ),
+  location text not null default '' check (char_length(location) <= 120),
+  body text not null default '' check (char_length(body) <= 1500),
+  image_url text,
+  moderation_status text not null default 'pending_review' check (
+    moderation_status in ('pending_review', 'approved', 'rejected')
+  ),
+  moderation_reason text not null default '',
+  created_at timestamptz not null default now(),
+  constraint community_post_has_content check (char_length(trim(body)) > 0 or image_url is not null)
+);
+
+create table if not exists public.community_post_reactions (
+  id uuid primary key default gen_random_uuid(),
+  post_id uuid not null references public.community_posts (id) on delete cascade,
+  user_id uuid not null references public.profiles (id) on delete cascade,
+  reaction_type text not null check (reaction_type in ('tree', 'water')),
+  created_at timestamptz not null default now(),
+  unique (post_id, user_id, reaction_type)
+);
+
+create table if not exists public.community_comments (
+  id uuid primary key default gen_random_uuid(),
+  post_id uuid not null references public.community_posts (id) on delete cascade,
+  author_id uuid not null references public.profiles (id) on delete cascade,
+  author_name text not null default '',
+  author_avatar_url text,
+  author_role text not null default 'volunteer_organizer',
+  body text not null check (char_length(trim(body)) between 1 and 800),
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_community_posts_created on public.community_posts (created_at desc);
+create index if not exists idx_community_posts_author on public.community_posts (author_id);
+create index if not exists idx_community_reactions_post on public.community_post_reactions (post_id);
+create index if not exists idx_community_comments_post on public.community_comments (post_id, created_at asc);
+
+alter table public.community_posts enable row level security;
+alter table public.community_post_reactions enable row level security;
+alter table public.community_comments enable row level security;
+
+drop policy if exists "Community posts publicly readable" on public.community_posts;
+create policy "Community posts publicly readable" on public.community_posts
+  for select using (moderation_status <> 'rejected');
+drop policy if exists "Signed-in users create community posts" on public.community_posts;
+create policy "Signed-in users create community posts" on public.community_posts
+  for insert to authenticated with check (author_id = auth.uid() and moderation_status = 'pending_review');
+drop policy if exists "Only Admins update community posts" on public.community_posts;
+create policy "Only Admins update community posts" on public.community_posts
+  for update to authenticated using (public.is_admin()) with check (public.is_admin());
+drop policy if exists "Authors & Admins delete community posts" on public.community_posts;
+create policy "Authors & Admins delete community posts" on public.community_posts
+  for delete to authenticated using (author_id = auth.uid() or public.is_admin());
+
+drop policy if exists "Community reactions publicly readable" on public.community_post_reactions;
+create policy "Community reactions publicly readable" on public.community_post_reactions
+  for select using (true);
+drop policy if exists "Signed-in users add own eco reaction" on public.community_post_reactions;
+create policy "Signed-in users add own eco reaction" on public.community_post_reactions
+  for insert to authenticated with check (user_id = auth.uid());
+drop policy if exists "Users & Admins remove own eco reaction" on public.community_post_reactions;
+create policy "Users & Admins remove own eco reaction" on public.community_post_reactions
+  for delete to authenticated using (user_id = auth.uid() or public.is_admin());
+
+drop policy if exists "Community comments publicly readable" on public.community_comments;
+create policy "Community comments publicly readable" on public.community_comments
+  for select using (true);
+drop policy if exists "Signed-in users post comments" on public.community_comments;
+create policy "Signed-in users post comments" on public.community_comments
+  for insert to authenticated with check (author_id = auth.uid());
+drop policy if exists "Authors & Admins delete comments" on public.community_comments;
+create policy "Authors & Admins delete comments" on public.community_comments
+  for delete to authenticated using (author_id = auth.uid() or public.is_admin());
+
+do $$
+begin
+  alter publication supabase_realtime add table public.community_posts;
+exception when duplicate_object then null; end $$;
+do $$
+begin
+  alter publication supabase_realtime add table public.community_post_reactions;
+exception when duplicate_object then null; end $$;
+do $$
+begin
+  alter publication supabase_realtime add table public.community_comments;
+exception when duplicate_object then null; end $$;
+
+insert into storage.buckets (id, name, public)
+values ('community-photos', 'community-photos', true)
+on conflict (id) do nothing;
+
+drop policy if exists "Public read community photos" on storage.objects;
+create policy "Public read community photos" on storage.objects
+  for select using (bucket_id = 'community-photos');
+drop policy if exists "Users upload own community photos" on storage.objects;
+create policy "Users upload own community photos" on storage.objects
+  for insert to authenticated with check (
+    bucket_id = 'community-photos' and (storage.foldername(name))[1] = auth.uid()::text
+  );
+drop policy if exists "Owners or admins delete community photos" on storage.objects;
+create policy "Owners or admins delete community photos" on storage.objects
+  for delete to authenticated using (
+    bucket_id = 'community-photos' and ((storage.foldername(name))[1] = auth.uid()::text or public.is_admin())
+  );
+
 -- AFTER YOUR FIRST GOOGLE SIGN-IN, PROMOTE YOURSELF TO ADMIN:
 -- update public.profiles set role = 'admin' where email = 'baitajay25@gmail.com';

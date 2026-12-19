@@ -171,3 +171,49 @@ export interface BroadcastNotification {
   recipientCount: number;
   createdAt: string;
 }
+
+export type CommunityTopic =
+  | 'Coastal Cleanup'
+  | 'Tree & Mangrove'
+  | 'Zero Waste & Recycling'
+  | 'Wildlife & Nature'
+  | 'Eco Tip'
+  | 'Community Drive';
+
+export type CommunityReactionType = 'tree' | 'water';
+
+export type CommunityModerationStatus = 'pending_review' | 'approved' | 'rejected';
+
+export interface CommunityPost {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorAvatarUrl: string | null;
+  authorRole: UserRole;
+  topic: CommunityTopic;
+  location: string;
+  body: string;
+  imageUrl: string | null;
+  moderationStatus: CommunityModerationStatus;
+  moderationReason: string;
+  createdAt: string;
+}
+
+export interface CommunityReaction {
+  id: string;
+  postId: string;
+  userId: string;
+  reactionType: CommunityReactionType;
+  createdAt: string;
+}
+
+export interface CommunityComment {
+  id: string;
+  postId: string;
+  authorId: string;
+  authorName: string;
+  authorAvatarUrl: string | null;
+  authorRole: UserRole;
+  body: string;
+  createdAt: string;
+}

@@ -2,5 +2,5 @@
   "name": "Ugat ng Lakbay",
   "description": "Every step leaves a root. Every root builds a future. Coastal cleanups and tree/mangrove planting advocacy across Ilocos Sur, Philippines.",
   "requestFramePermissions": [],
-  "majorCapabilities": []
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

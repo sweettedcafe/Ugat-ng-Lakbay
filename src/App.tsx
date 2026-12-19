@@ -4,6 +4,7 @@ import { AdminConsoleModal, AdminTab } from './components/AdminConsoleModal';
 import { AdvocateSection } from './components/AdvocateSection';
 import { AuthModal } from './components/AuthModal';
 import { CommunityChatModal } from './components/CommunityChatModal';
+import { CommunitySection } from './components/CommunitySection';
 import { EventsSection } from './components/EventsSection';
 import { Footer } from './components/Footer';
 import { HeroSection } from './components/HeroSection';
@@ -56,6 +57,9 @@ export default function App() {
     chatMessages,
     notifications,
     unreadNotificationsCount,
+    communityPosts,
+    communityReactions,
+    communityComments,
     signInWithGoogle,
     signOut,
     uploadImageToBucket,
@@ -74,6 +78,11 @@ export default function App() {
     updatePartnerInquiryStatus,
     deletePartnerInquiry,
     resetAppData,
+    createCommunityPost,
+    deleteCommunityPost,
+    toggleCommunityReaction,
+    addCommunityComment,
+    deleteCommunityComment,
   } = useAdvocacyStore(handleRealtimeAlert, handleNewPartnerInquiry);
 
   const [quickLogOpen, setQuickLogOpen] = useState(false);
@@ -297,6 +306,20 @@ export default function App() {
           onOpenEventChat={handleOpenEventChat}
           onShareEvent={setSharingEvent}
           onDeleteEvent={deleteEvent}
+          onNotify={notify}
+        />
+
+        <CommunitySection
+          posts={communityPosts}
+          reactions={communityReactions}
+          comments={communityComments}
+          currentUser={currentUser}
+          onPromptSignIn={() => setAuthModalOpen(true)}
+          onCreatePost={createCommunityPost}
+          onDeletePost={deleteCommunityPost}
+          onToggleReaction={toggleCommunityReaction}
+          onAddComment={addCommunityComment}
+          onDeleteComment={deleteCommunityComment}
           onNotify={notify}
         />
 

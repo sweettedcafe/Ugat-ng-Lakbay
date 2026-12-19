@@ -13,6 +13,11 @@ import {
   BroadcastNotification,
   ChatMessage,
   ChatRoom,
+  CommunityComment,
+  CommunityPost,
+  CommunityReaction,
+  CommunityReactionType,
+  CommunityTopic,
   DriveCategory,
   DriveEvent,
   ImpactLogEntry,
@@ -40,6 +45,9 @@ const STORAGE_KEYS = {
   notifications: 'ugat_notifications_v3',
   lastReadNotifAt: 'ugat_last_read_notif_v3',
   partnerInquiries: 'ugat_partner_inquiries_v3',
+  communityPosts: 'ugat_community_posts_v1',
+  communityReactions: 'ugat_community_reactions_v1',
+  communityComments: 'ugat_community_comments_v1',
 } as const;
 
 function readStorage<T>(key: string, fallback: T): T {
@@ -218,6 +226,15 @@ export function useAdvocacyStore(
   const [lastReadNotifAt, setLastReadNotifAt] = useState<string>(() =>
     readStorage(STORAGE_KEYS.lastReadNotifAt, '')
   );
+  const [communityPosts, setCommunityPosts] = useState<CommunityPost[]>(() =>
+    readStorage(STORAGE_KEYS.communityPosts, [])
+  );
+  const [communityReactions, setCommunityReactions] = useState<CommunityReaction[]>(() =>
+    readStorage(STORAGE_KEYS.communityReactions, [])
+  );
+  const [communityComments, setCommunityComments] = useState<CommunityComment[]>(() =>
+    readStorage(STORAGE_KEYS.communityComments, [])
+  );
 
   const alertCallbackRef = useRef(onRealtimeAlert);
   alertCallbackRef.current = onRealtimeAlert;
@@ -235,6 +252,9 @@ export function useAdvocacyStore(
   useEffect(() => writeStorage(STORAGE_KEYS.chatMessages, chatMessages), [chatMessages]);
   useEffect(() => writeStorage(STORAGE_KEYS.notifications, notifications), [notifications]);
   useEffect(() => writeStorage(STORAGE_KEYS.lastReadNotifAt, lastReadNotifAt), [lastReadNotifAt]);
+  useEffect(() => writeStorage(STORAGE_KEYS.communityPosts, communityPosts), [communityPosts]);
+  useEffect(() => writeStorage(STORAGE_KEYS.communityReactions, communityReactions), [communityReactions]);
+  useEffect(() => writeStorage(STORAGE_KEYS.communityComments, communityComments), [communityComments]);
 
   const mapProfile = (row: Record<string, any>): UserProfile => ({
     id: row.id,
@@ -253,13 +273,17 @@ export function useAdvocacyStore(
     const client = supabase;
     if (!isSupabaseConfigured || !client) return;
 
-    const [settingsRes, eventsRes, rsvpsRes, logsRes, notifsRes] = await Promise.all([
-      client.from('site_settings').select('*').eq('id', 1).maybeSingle(),
-      client.from('events').select('*').order('event_date', { ascending: true }),
-      client.from('rsvps').select('*').order('created_at', { ascending: false }),
-      client.from('impact_logs').select('*').order('created_at', { ascending: false }).limit(20),
-      client.from('notifications').select('*').order('created_at', { ascending: false }).limit(30),
-    ]);
+    const [settingsRes, eventsRes, rsvpsRes, logsRes, notifsRes, cPostsRes, cReactsRes, cCommentsRes] =
+      await Promise.all([
+        client.from('site_settings').select('*').eq('id', 1).maybeSingle(),
+        client.from('events').select('*').order('event_date', { ascending: true }),
+        client.from('rsvps').select('*').order('created_at', { ascending: false }),
+        client.from('impact_logs').select('*').order('created_at', { ascending: false }).limit(20),
+        client.from('notifications').select('*').order('created_at', { ascending: false }).limit(30),
+        client.from('community_posts').select('*').order('created_at', { ascending: false }).limit(100),
+        client.from('community_post_reactions').select('*'),
+        client.from('community_comments').select('*').order('created_at', { ascending: true }).limit(500),
+      ]);
 
     if (settingsRes.data) {
       const d = settingsRes.data;
@@ -391,6 +415,59 @@ export function useAdvocacyStore(
           sentByName: n.sent_by_name || 'Admin',
           recipientCount: Number(n.recipient_count || 0),
           createdAt: n.created_at,
+        }))
+      );
+    }
+
+    if (cPostsRes.data && !cPostsRes.error) {
+      setCommunityPosts(
+        cPostsRes.data
+          .filter((p: Record<string, any>) => p.moderation_status !== 'rejected')
+          .map((p: Record<string, any>) => ({
+            id: p.id,
+            authorId: p.author_id,
+            authorName: p.author_name || 'Eco-Volunteer',
+            authorAvatarUrl: p.author_avatar_url ?? null,
+            authorRole: p.author_role === 'admin' ? 'admin' : 'volunteer_organizer',
+            topic: (p.topic || 'Coastal Cleanup') as CommunityTopic,
+            location: p.location || '',
+            body: p.body || '',
+            imageUrl: isSafeImageSrc(p.image_url) ? p.image_url : null,
+            moderationStatus:
+              p.moderation_status === 'approved' || p.moderation_status === 'rejected'
+                ? p.moderation_status
+                : 'pending_review',
+            moderationReason: p.moderation_reason || '',
+            createdAt: p.created_at,
+          }))
+      );
+    }
+
+    if (cReactsRes.data && !cReactsRes.error) {
+      setCommunityReactions(
+        cReactsRes.data
+          .filter((r: Record<string, any>) => r.reaction_type === 'tree' || r.reaction_type === 'water')
+          .map((r: Record<string, any>) => ({
+            id: r.id,
+            postId: r.post_id,
+            userId: r.user_id,
+            reactionType: r.reaction_type as CommunityReactionType,
+            createdAt: r.created_at,
+          }))
+      );
+    }
+
+    if (cCommentsRes.data && !cCommentsRes.error) {
+      setCommunityComments(
+        cCommentsRes.data.map((c: Record<string, any>) => ({
+          id: c.id,
+          postId: c.post_id,
+          authorId: c.author_id,
+          authorName: c.author_name || 'Eco-Volunteer',
+          authorAvatarUrl: c.author_avatar_url ?? null,
+          authorRole: c.author_role === 'admin' ? 'admin' : 'volunteer_organizer',
+          body: c.body || '',
+          createdAt: c.created_at,
         }))
       );
     }
@@ -651,6 +728,33 @@ export function useAdvocacyStore(
           });
         }
       )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'community_posts' },
+        () => {
+          client.auth.getSession().then(({ data }) => {
+            loadSupabaseData(data.session?.user?.id ?? null);
+          });
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'community_post_reactions' },
+        () => {
+          client.auth.getSession().then(({ data }) => {
+            loadSupabaseData(data.session?.user?.id ?? null);
+          });
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'community_comments' },
+        () => {
+          client.auth.getSession().then(({ data }) => {
+            loadSupabaseData(data.session?.user?.id ?? null);
+          });
+        }
+      )
       .subscribe();
 
     return () => {
@@ -708,7 +812,11 @@ export function useAdvocacyStore(
   }, []);
 
   const uploadImageToBucket = useCallback(
-    async (bucket: 'avatars' | 'event-photos' | 'chat-photos', folder: string, file: File): Promise<string> => {
+    async (
+      bucket: 'avatars' | 'event-photos' | 'chat-photos' | 'community-photos',
+      folder: string,
+      file: File
+    ): Promise<string> => {
       const validationError = validateImageFile(file);
       if (validationError) throw new Error(validationError);
 
@@ -1523,6 +1631,333 @@ export function useAdvocacyStore(
     [currentUser, loadSupabaseData]
   );
 
+  const createCommunityPost = useCallback(
+    async (input: {
+      topic: CommunityTopic;
+      location: string;
+      body: string;
+      imageFile?: File | null;
+    }): Promise<{
+      ok: boolean;
+      removed: boolean;
+      aiChecked: boolean;
+      reason?: string;
+      error?: string;
+      post?: CommunityPost;
+    }> => {
+      if (!currentUser) {
+        return { ok: false, removed: false, aiChecked: false, error: 'Please sign in to post.' };
+      }
+
+      const trimmedBody = input.body.trim().slice(0, 1500);
+      const trimmedLocation = input.location.trim().slice(0, 120);
+      if (!trimmedBody && !input.imageFile) {
+        return {
+          ok: false,
+          removed: false,
+          aiChecked: false,
+          error: 'Please write a message or add a photo.',
+        };
+      }
+
+      let imageUrl: string | null = null;
+      if (input.imageFile) {
+        try {
+          imageUrl = await uploadImageToBucket('community-photos', currentUser.id, input.imageFile);
+        } catch (err) {
+          return {
+            ok: false,
+            removed: false,
+            aiChecked: false,
+            error: err instanceof Error ? err.message : 'Could not upload photo.',
+          };
+        }
+      }
+
+      if (isSupabaseConfigured && supabase) {
+        const { data, error } = await supabase
+          .from('community_posts')
+          .insert({
+            author_id: currentUser.id,
+            author_name: currentUser.fullName || currentUser.email,
+            author_avatar_url: currentUser.avatarUrl,
+            author_role: currentUser.role,
+            topic: input.topic,
+            location: trimmedLocation,
+            body: trimmedBody,
+            image_url: imageUrl,
+            moderation_status: 'pending_review',
+          })
+          .select('*')
+          .single();
+
+        if (error || !data) {
+          return {
+            ok: false,
+            removed: false,
+            aiChecked: false,
+            error: error?.message || 'Could not publish post. Please try again.',
+          };
+        }
+
+        let created: CommunityPost = {
+          id: data.id,
+          authorId: data.author_id,
+          authorName: data.author_name || currentUser.fullName,
+          authorAvatarUrl: data.author_avatar_url ?? null,
+          authorRole: data.author_role === 'admin' ? 'admin' : 'volunteer_organizer',
+          topic: (data.topic || input.topic) as CommunityTopic,
+          location: data.location || '',
+          body: data.body || '',
+          imageUrl: isSafeImageSrc(data.image_url) ? data.image_url : null,
+          moderationStatus: 'pending_review',
+          moderationReason: '',
+          createdAt: data.created_at,
+        };
+
+        // Trigger server-side Gemini eco-moderation Edge Function
+        try {
+          const { data: modData, error: fnError } = await supabase.functions.invoke(
+            'moderate-community-post',
+            { body: { postId: created.id } }
+          );
+
+          if (!fnError && modData && typeof modData === 'object') {
+            const verdict = modData as {
+              approved?: boolean | null;
+              removed?: boolean;
+              aiChecked?: boolean;
+              category?: string;
+              reason?: string;
+              error?: string;
+            };
+
+            if (verdict.aiChecked && verdict.removed && verdict.approved === false) {
+              setCommunityPosts((prev) => prev.filter((p) => p.id !== created.id));
+              return {
+                ok: false,
+                removed: true,
+                aiChecked: true,
+                reason:
+                  verdict.reason ||
+                  'Only environmental posts are allowed in the community feed.',
+              };
+            }
+
+            if (verdict.aiChecked && verdict.approved === true) {
+              created = {
+                ...created,
+                moderationStatus: 'approved',
+                moderationReason: verdict.category || created.topic,
+              };
+              setCommunityPosts((prev) =>
+                prev.some((p) => p.id === created.id) ? prev : [created, ...prev]
+              );
+              return {
+                ok: true,
+                removed: false,
+                aiChecked: true,
+                reason: verdict.reason,
+                post: created,
+              };
+            }
+          }
+        } catch {
+          // Edge function may not be deployed yet; keep post visible as pending_review
+        }
+
+        setCommunityPosts((prev) =>
+          prev.some((p) => p.id === created.id) ? prev : [created, ...prev]
+        );
+        return {
+          ok: true,
+          removed: false,
+          aiChecked: false,
+          post: created,
+        };
+      }
+
+      const localPost: CommunityPost = {
+        id: `cpost-${Date.now()}`,
+        authorId: currentUser.id,
+        authorName: currentUser.fullName,
+        authorAvatarUrl: currentUser.avatarUrl,
+        authorRole: currentUser.role,
+        topic: input.topic,
+        location: trimmedLocation,
+        body: trimmedBody,
+        imageUrl,
+        moderationStatus: 'pending_review',
+        moderationReason: '',
+        createdAt: new Date().toISOString(),
+      };
+      setCommunityPosts((prev) => [localPost, ...prev]);
+      return { ok: true, removed: false, aiChecked: false, post: localPost };
+    },
+    [currentUser, uploadImageToBucket]
+  );
+
+  const deleteCommunityPost = useCallback(
+    async (postId: string): Promise<boolean> => {
+      if (!currentUser) return false;
+      const target = communityPosts.find((p) => p.id === postId);
+      if (!target) return false;
+      if (currentUser.role !== 'admin' && target.authorId !== currentUser.id) return false;
+
+      if (isSupabaseConfigured && supabase) {
+        const { error } = await supabase.from('community_posts').delete().eq('id', postId);
+        if (error) return false;
+      }
+
+      setCommunityPosts((prev) => prev.filter((p) => p.id !== postId));
+      setCommunityReactions((prev) => prev.filter((r) => r.postId !== postId));
+      setCommunityComments((prev) => prev.filter((c) => c.postId !== postId));
+      return true;
+    },
+    [currentUser, communityPosts]
+  );
+
+  const toggleCommunityReaction = useCallback(
+    async (postId: string, reactionType: CommunityReactionType): Promise<boolean> => {
+      if (!currentUser) return false;
+
+      const existing = communityReactions.find(
+        (r) =>
+          r.postId === postId &&
+          r.userId === currentUser.id &&
+          r.reactionType === reactionType
+      );
+
+      if (existing) {
+        setCommunityReactions((prev) => prev.filter((r) => r.id !== existing.id));
+        if (isSupabaseConfigured && supabase) {
+          const { error } = await supabase
+            .from('community_post_reactions')
+            .delete()
+            .eq('post_id', postId)
+            .eq('user_id', currentUser.id)
+            .eq('reaction_type', reactionType);
+          if (error) {
+            setCommunityReactions((prev) => [...prev, existing]);
+            return false;
+          }
+        }
+        return true;
+      }
+
+      const optimistic: CommunityReaction = {
+        id: `creact-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        postId,
+        userId: currentUser.id,
+        reactionType,
+        createdAt: new Date().toISOString(),
+      };
+      setCommunityReactions((prev) => [...prev, optimistic]);
+
+      if (isSupabaseConfigured && supabase) {
+        const { data, error } = await supabase
+          .from('community_post_reactions')
+          .insert({
+            post_id: postId,
+            user_id: currentUser.id,
+            reaction_type: reactionType,
+          })
+          .select('*')
+          .single();
+
+        if (error || !data) {
+          setCommunityReactions((prev) => prev.filter((r) => r.id !== optimistic.id));
+          return false;
+        }
+        setCommunityReactions((prev) =>
+          prev.map((r) =>
+            r.id === optimistic.id
+              ? {
+                  id: data.id,
+                  postId: data.post_id,
+                  userId: data.user_id,
+                  reactionType: data.reaction_type as CommunityReactionType,
+                  createdAt: data.created_at,
+                }
+              : r
+          )
+        );
+      }
+      return true;
+    },
+    [currentUser, communityReactions]
+  );
+
+  const addCommunityComment = useCallback(
+    async (postId: string, body: string): Promise<CommunityComment | null> => {
+      if (!currentUser) return null;
+      const trimmed = body.trim().slice(0, 800);
+      if (!trimmed) return null;
+
+      if (isSupabaseConfigured && supabase) {
+        const { data, error } = await supabase
+          .from('community_comments')
+          .insert({
+            post_id: postId,
+            author_id: currentUser.id,
+            author_name: currentUser.fullName || currentUser.email,
+            author_avatar_url: currentUser.avatarUrl,
+            author_role: currentUser.role,
+            body: trimmed,
+          })
+          .select('*')
+          .single();
+
+        if (error || !data) return null;
+        const saved: CommunityComment = {
+          id: data.id,
+          postId: data.post_id,
+          authorId: data.author_id,
+          authorName: data.author_name || currentUser.fullName,
+          authorAvatarUrl: data.author_avatar_url ?? null,
+          authorRole: data.author_role === 'admin' ? 'admin' : 'volunteer_organizer',
+          body: data.body || '',
+          createdAt: data.created_at,
+        };
+        setCommunityComments((prev) =>
+          prev.some((c) => c.id === saved.id) ? prev : [...prev, saved]
+        );
+        return saved;
+      }
+
+      const localComment: CommunityComment = {
+        id: `ccom-${Date.now()}`,
+        postId,
+        authorId: currentUser.id,
+        authorName: currentUser.fullName,
+        authorAvatarUrl: currentUser.avatarUrl,
+        authorRole: currentUser.role,
+        body: trimmed,
+        createdAt: new Date().toISOString(),
+      };
+      setCommunityComments((prev) => [...prev, localComment]);
+      return localComment;
+    },
+    [currentUser]
+  );
+
+  const deleteCommunityComment = useCallback(
+    async (commentId: string): Promise<boolean> => {
+      if (!currentUser) return false;
+      const target = communityComments.find((c) => c.id === commentId);
+      if (!target) return false;
+      if (currentUser.role !== 'admin' && target.authorId !== currentUser.id) return false;
+
+      if (isSupabaseConfigured && supabase) {
+        const { error } = await supabase.from('community_comments').delete().eq('id', commentId);
+        if (error) return false;
+      }
+      setCommunityComments((prev) => prev.filter((c) => c.id !== commentId));
+      return true;
+    },
+    [currentUser, communityComments]
+  );
+
   const newInquiriesCount = useMemo(
     () => partnerInquiries.filter((inq) => inq.status === 'new').length,
     [partnerInquiries]
@@ -1543,6 +1978,9 @@ export function useAdvocacyStore(
     chatMessages,
     notifications,
     unreadNotificationsCount,
+    communityPosts,
+    communityReactions,
+    communityComments,
     isSupabaseConfigured,
     signInWithGoogle,
     signOut,
@@ -1562,5 +2000,10 @@ export function useAdvocacyStore(
     updatePartnerInquiryStatus,
     deletePartnerInquiry,
     resetAppData,
+    createCommunityPost,
+    deleteCommunityPost,
+    toggleCommunityReaction,
+    addCommunityComment,
+    deleteCommunityComment,
   };
 }
