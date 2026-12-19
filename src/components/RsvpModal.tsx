@@ -8,41 +8,48 @@ import { VolunteerBadge } from './VolunteerBadge';
 interface RsvpModalProps {
   event: DriveEvent | null;
   existingBadge: RsvpRecord | null;
+  defaultName?: string;
+  defaultContact?: string;
   isOpen: boolean;
   onClose: () => void;
-  onSubmitRsvp: (input: RsvpInput) => RsvpRecord | null;
+  onSubmitRsvp: (input: RsvpInput) => Promise<RsvpRecord | null>;
   onNotify: (message: string) => void;
 }
 
 export function RsvpModal({
   event,
   existingBadge,
+  defaultName = '',
+  defaultContact = '',
   isOpen,
   onClose,
   onSubmitRsvp,
   onNotify,
 }: RsvpModalProps) {
-  const [fullName, setFullName] = useState('');
-  const [contact, setContact] = useState('');
+  const [fullName, setFullName] = useState(defaultName);
+  const [contact, setContact] = useState(defaultContact);
   const [barangay, setBarangay] = useState('Vigan City');
   const [groupSize, setGroupSize] = useState('1');
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [issuedBadge, setIssuedBadge] = useState<RsvpRecord | null>(existingBadge);
 
   useEffect(() => {
     if (isOpen) {
       setIssuedBadge(existingBadge);
+      if (defaultName && !fullName) setFullName(defaultName);
+      if (defaultContact && !contact) setContact(defaultContact);
       setError('');
     }
-  }, [isOpen, existingBadge, event?.id]);
+  }, [isOpen, existingBadge, event?.id, defaultName, defaultContact]);
 
   if (!isOpen || (!event && !issuedBadge)) return null;
 
   const spotsLeft = event ? Math.max(1, event.totalSpots - event.spotsTaken) : 1;
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!event) return;
+    if (!event || submitting) return;
 
     if (fullName.trim().length < 2) {
       setError('Please enter your full name for the volunteer badge.');
@@ -54,7 +61,7 @@ export function RsvpModal({
     const isValidPhone = /^[+]?[\d\s\-()]{7,18}$/.test(trimmedContact);
 
     if (!isValidEmail && !isValidPhone) {
-      setError('Enter a valid email address or mobile number so we can send reminders.');
+      setError('Enter a valid email address or mobile number.');
       return;
     }
 
@@ -63,23 +70,26 @@ export function RsvpModal({
       return;
     }
 
-    const parsedGroup = Math.max(1, Math.min(spotsLeft, Number(groupSize) || 1));
+    try {
+      setSubmitting(true);
+      const parsedGroup = Math.max(1, Math.min(spotsLeft, Number(groupSize) || 1));
+      const record = await onSubmitRsvp({
+        eventId: event.id,
+        fullName: fullName.trim(),
+        contact: trimmedContact,
+        barangay: barangay.trim(),
+        groupSize: parsedGroup,
+      });
 
-    const record = onSubmitRsvp({
-      eventId: event.id,
-      fullName: fullName.trim(),
-      contact: trimmedContact,
-      barangay: barangay.trim(),
-      groupSize: parsedGroup,
-    });
-
-    if (record) {
-      setIssuedBadge(record);
-      setFullName('');
-      setContact('');
-      setGroupSize('1');
-      setError('');
-      onNotify(`RSVP confirmed for ${record.eventTitle}!`);
+      if (record) {
+        setIssuedBadge(record);
+        setError('');
+        onNotify(`RSVP confirmed! You joined the ${record.eventTitle} group chat.`);
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Unable to save RSVP.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -101,7 +111,7 @@ export function RsvpModal({
               {issuedBadge ? 'You’re registered!' : 'One-Tap Volunteer RSVP'}
             </h3>
             {event && !issuedBadge && (
-              <p className="mt-1 text-xs sm:text-sm text-slate-600 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <p className="mt-1 text-xs sm:text-sm text-slate-600 flex flex-wrap items-center gap-x-2">
                 <span className="font-medium text-[#0F766E]">{event.title}</span>
                 <span aria-hidden="true">·</span>
                 <span>{event.dateLabel}</span>
@@ -112,7 +122,7 @@ export function RsvpModal({
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 hover:text-slate-900 transition-colors cursor-pointer shrink-0"
+            className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -122,12 +132,11 @@ export function RsvpModal({
           {issuedBadge ? (
             <div className="space-y-5">
               <VolunteerBadge rsvp={issuedBadge} onNotify={onNotify} />
-
               <div className="text-center pt-1">
                 <button
                   type="button"
                   onClick={onClose}
-                  className="min-h-[44px] px-6 py-2 rounded-xl text-sm font-medium text-slate-600 hover:text-[#1B4332] hover:bg-slate-100 transition-colors cursor-pointer"
+                  className="min-h-[44px] px-6 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100 cursor-pointer"
                 >
                   Done &amp; Return to Site
                 </button>
@@ -164,7 +173,7 @@ export function RsvpModal({
                     value={fullName}
                     onChange={(e) => setFullName(e.target.value)}
                     placeholder="Juan Dela Cruz"
-                    className="w-full min-h-[46px] px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 text-sm focus:outline-none focus:border-[#0F766E] focus:ring-2 focus:ring-[#0F766E]/20"
+                    className="w-full min-h-[46px] px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 text-sm"
                   />
                 </div>
 
@@ -179,7 +188,7 @@ export function RsvpModal({
                     value={contact}
                     onChange={(e) => setContact(e.target.value)}
                     placeholder="0917 123 4567 or you@email.com"
-                    className="w-full min-h-[46px] px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 text-sm focus:outline-none focus:border-[#0F766E] focus:ring-2 focus:ring-[#0F766E]/20"
+                    className="w-full min-h-[46px] px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 text-sm"
                   />
                 </div>
 
@@ -195,8 +204,7 @@ export function RsvpModal({
                       required
                       value={barangay}
                       onChange={(e) => setBarangay(e.target.value)}
-                      placeholder="e.g., Brgy. Puro, Caoayan"
-                      className="w-full min-h-[46px] px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 text-sm focus:outline-none focus:border-[#0F766E] focus:ring-2 focus:ring-[#0F766E]/20"
+                      className="w-full min-h-[46px] px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 text-sm"
                     />
                     <datalist id="ilocos-municipalities">
                       {ILOCOS_SUR_MUNICIPALITIES.map((town) => (
@@ -216,20 +224,17 @@ export function RsvpModal({
                       max={Math.min(10, spotsLeft)}
                       value={groupSize}
                       onChange={(e) => setGroupSize(e.target.value)}
-                      className="w-full min-h-[46px] px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 text-sm tabular-nums focus:outline-none focus:border-[#0F766E] focus:ring-2 focus:ring-[#0F766E]/20"
+                      className="w-full min-h-[46px] px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 text-sm tabular-nums"
                     />
                   </div>
                 </div>
 
-                <p className="text-xs text-slate-500">
-                  Suggested items to bring: {event.bringItems}.
-                </p>
-
                 <button
                   type="submit"
-                  className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-[#1B4332] hover:bg-[#122E22] text-white text-sm sm:text-base font-semibold transition-colors cursor-pointer active:scale-[0.99]"
+                  disabled={submitting}
+                  className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-[#1B4332] hover:bg-[#122E22] text-white text-sm sm:text-base font-semibold transition-colors cursor-pointer disabled:opacity-60"
                 >
-                  Confirm RSVP &amp; Generate Badge
+                  {submitting ? 'Confirming...' : 'Confirm RSVP & Generate Badge'}
                 </button>
               </form>
             )

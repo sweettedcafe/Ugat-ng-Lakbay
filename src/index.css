@@ -65,3 +65,76 @@
     animation-duration: 0.01ms !important;
   }
 }
+
+/* Modern Leaflet map control styling */
+.leaflet-container {
+  font-family: var(--font-sans) !important;
+  background: #e9eff1 !important;
+}
+
+.leaflet-control-zoom {
+  border: 1px solid rgba(226, 232, 240, 0.95) !important;
+  border-radius: 14px !important;
+  overflow: hidden;
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.1) !important;
+  margin: 14px !important;
+}
+
+.leaflet-control-zoom a {
+  width: 38px !important;
+  height: 38px !important;
+  line-height: 38px !important;
+  color: #1B4332 !important;
+  background: rgba(255, 255, 255, 0.96) !important;
+  border-bottom-color: rgba(226, 232, 240, 0.8) !important;
+  font-weight: 600 !important;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.leaflet-control-zoom a:hover {
+  background: #ECFDF3 !important;
+  color: #0F766E !important;
+}
+
+.leaflet-control-attribution {
+  background: rgba(255, 255, 255, 0.78) !important;
+  backdrop-filter: blur(6px);
+  border-top-left-radius: 8px;
+  padding: 2px 8px !important;
+  font-size: 10px !important;
+  color: #475569 !important;
+}
+
+.ugat-pin-tooltip.leaflet-tooltip {
+  background: #122E22;
+  color: #FFFFFF;
+  border: 1px solid rgba(216, 243, 220, 0.28);
+  border-radius: 10px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.22);
+}
+
+.ugat-pin-tooltip.leaflet-tooltip-top::before {
+  border-top-color: #122E22;
+}
+
+.ugat-map-pin-inner {
+  transition: transform 180ms cubic-bezier(0.16, 1, 0.3, 1);
+  transform-origin: bottom center;
+}
+
+.ugat-map-pin:hover .ugat-map-pin-inner {
+  transform: scale(1.16) translateY(-3px);
+}
+
+.ugat-tiles-modern {
+  filter: saturate(0.9) contrast(1.04) brightness(1.01);
+}
+
+.ugat-tiles-streets {
+  filter: saturate(0.78) contrast(1.05) brightness(1.03);
+}
+
+

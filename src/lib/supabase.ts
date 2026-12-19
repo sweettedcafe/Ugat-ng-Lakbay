@@ -40,3 +40,22 @@ export function getGoogleMapsDirectionsUrl(lat: number, lng: number): string {
     `${lat},${lng}`
   )}`;
 }
+
+/**
+ * Validates image src URLs for <img> tags (blocks javascript: and non-image data: URIs).
+ */
+export function isSafeImageSrc(raw: string | null | undefined): boolean {
+  if (!raw || typeof raw !== 'string') return false;
+  const trimmed = raw.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith('/')) return !trimmed.startsWith('//');
+  if (trimmed.startsWith('data:image/')) {
+    return /^data:image\/(jpeg|jpg|png|webp|gif);base64,/i.test(trimmed);
+  }
+  return isSafeHttpUrl(trimmed);
+}
+
+export function isValidEmail(raw: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(raw.trim());
+}
+

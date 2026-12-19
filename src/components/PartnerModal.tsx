@@ -1,12 +1,12 @@
 import { FormEvent, useState } from 'react';
-import { CheckCircle2, X } from 'lucide-react';
-import { PartnerInput } from '../hooks/useAdvocacyStore';
+import { CheckCircle2, Loader2, X } from 'lucide-react';
+import { PartnerInput, PartnerSubmitResult } from '../hooks/useAdvocacyStore';
 import { PartnerInquiry } from '../types/advocacy';
 
 interface PartnerModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSubmit: (input: PartnerInput) => PartnerInquiry;
+  onSubmit: (input: PartnerInput) => Promise<PartnerSubmitResult>;
   onNotify: (message: string) => void;
 }
 
@@ -23,39 +23,57 @@ export function PartnerModal({ isOpen, onClose, onSubmit, onNotify }: PartnerMod
   const [contactInfo, setContactInfo] = useState('');
   const [partnerType, setPartnerType] = useState<PartnerInquiry['partnerType']>('Barangay Council');
   const [message, setMessage] = useState('');
-  const [submitted, setSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [result, setResult] = useState<PartnerSubmitResult | null>(null);
   const [error, setError] = useState('');
 
   if (!isOpen) return null;
 
   const handleClose = () => {
-    setSubmitted(false);
+    if (submitting) return;
+    setResult(null);
     setError('');
     onClose();
   };
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!organization.trim() || !contactName.trim() || !contactInfo.trim()) {
       setError('Please complete organization, contact name, and email or phone.');
       return;
     }
 
-    onSubmit({
-      organization,
-      contactName,
-      contactInfo,
-      partnerType,
-      message,
-    });
-
-    setOrganization('');
-    setContactName('');
-    setContactInfo('');
-    setMessage('');
+    setSubmitting(true);
     setError('');
-    setSubmitted(true);
-    onNotify('Partnership request received! Thank you for reaching out.');
+
+    try {
+      const saved = await onSubmit({
+        organization,
+        contactName,
+        contactInfo,
+        partnerType,
+        message,
+      });
+
+      setOrganization('');
+      setContactName('');
+      setContactInfo('');
+      setMessage('');
+      setResult(saved);
+      onNotify(
+        saved.emailSent
+          ? 'Partnership inquiry saved and admins notified by email!'
+          : 'Partnership inquiry saved! Admins will see it right away.'
+      );
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : 'Could not save your inquiry right now. Please try again.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -90,7 +108,7 @@ export function PartnerModal({ isOpen, onClose, onSubmit, onNotify }: PartnerMod
         </div>
 
         <div className="p-6">
-          {submitted ? (
+          {result ? (
             <div className="text-center py-6 space-y-4">
               <div className="w-12 h-12 rounded-2xl bg-[#D8F3DC] text-[#1B4332] inline-flex items-center justify-center">
                 <CheckCircle2 className="w-6 h-6" />
@@ -99,7 +117,9 @@ export function PartnerModal({ isOpen, onClose, onSubmit, onNotify }: PartnerMod
                 Thank you for partnering!
               </h4>
               <p className="text-sm text-slate-600 max-w-sm mx-auto leading-relaxed">
-                Your inquiry has been saved. Our coordination team will contact you to plan site surveys, seedling supply, or volunteer logistics.
+                {result.emailSent
+                  ? 'Your inquiry has been saved and an email alert was sent to our admin team.'
+                  : 'Your inquiry has been saved to our Admin Inbox. Our coordination team will contact you to plan site surveys, seedling supply, or volunteer logistics.'}
               </p>
               <button
                 type="button"
@@ -143,6 +163,7 @@ export function PartnerModal({ isOpen, onClose, onSubmit, onNotify }: PartnerMod
                   id="partner-org"
                   type="text"
                   required
+                  maxLength={160}
                   value={organization}
                   onChange={(e) => setOrganization(e.target.value)}
                   placeholder="e.g., SK Council of Brgy. Salomague"
@@ -159,6 +180,7 @@ export function PartnerModal({ isOpen, onClose, onSubmit, onNotify }: PartnerMod
                     id="partner-name"
                     type="text"
                     required
+                    maxLength={120}
                     value={contactName}
                     onChange={(e) => setContactName(e.target.value)}
                     placeholder="Full name"
@@ -173,6 +195,7 @@ export function PartnerModal({ isOpen, onClose, onSubmit, onNotify }: PartnerMod
                     id="partner-info"
                     type="text"
                     required
+                    maxLength={160}
                     value={contactInfo}
                     onChange={(e) => setContactInfo(e.target.value)}
                     placeholder="0917... or email"
@@ -188,6 +211,7 @@ export function PartnerModal({ isOpen, onClose, onSubmit, onNotify }: PartnerMod
                 <textarea
                   id="partner-msg"
                   rows={3}
+                  maxLength={2000}
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
                   placeholder="Share proposed site, preferred month, or seedling/sack sponsorship details..."
@@ -197,9 +221,11 @@ export function PartnerModal({ isOpen, onClose, onSubmit, onNotify }: PartnerMod
 
               <button
                 type="submit"
-                className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-[#1B4332] hover:bg-[#122E22] text-white text-sm font-semibold transition-colors cursor-pointer"
+                disabled={submitting}
+                className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-[#1B4332] hover:bg-[#122E22] disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
               >
-                Send Partnership Inquiry
+                {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+                <span>{submitting ? 'Saving & Notifying Admins...' : 'Send Partnership Inquiry'}</span>
               </button>
             </form>
           )}

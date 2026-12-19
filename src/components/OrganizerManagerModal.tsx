@@ -1,16 +1,18 @@
 import { ChangeEvent, FormEvent, useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { Camera, MapPin, PlusCircle, X } from 'lucide-react';
+import { Camera, MapPin, PlusCircle, Trash2, X } from 'lucide-react';
 import { ILOCOS_SUR_MUNICIPALITIES } from '../data/seedData';
 import { CreateEventInput } from '../hooks/useAdvocacyStore';
-import { DriveCategory, DriveEvent } from '../types/advocacy';
+import { DriveCategory, DriveEvent, UserProfile } from '../types/advocacy';
 
 interface OrganizerManagerModalProps {
   isOpen: boolean;
   events: DriveEvent[];
+  currentUser: UserProfile | null;
   onClose: () => void;
-  onCreateEvent: (input: CreateEventInput) => DriveEvent | null;
+  onCreateEvent: (input: CreateEventInput) => Promise<DriveEvent | null>;
+  onDeleteEvent: (eventId: string) => Promise<boolean>;
   onCompleteEvent: (
     eventId: string,
     payload: {
@@ -19,21 +21,24 @@ interface OrganizerManagerModalProps {
       beforeImageUrl?: string;
       afterImageUrl?: string;
     }
-  ) => boolean;
+  ) => Promise<boolean>;
+  onUploadImage: (bucket: 'event-photos', folder: string, file: File) => Promise<string>;
   onNotify: (msg: string) => void;
 }
 
 export function OrganizerManagerModal({
   isOpen,
   events,
+  currentUser,
   onClose,
   onCreateEvent,
+  onDeleteEvent,
   onCompleteEvent,
+  onUploadImage,
   onNotify,
 }: OrganizerManagerModalProps) {
-  const [tab, setTab] = useState<'create' | 'complete'>('create');
+  const [tab, setTab] = useState<'create' | 'complete' | 'manage'>('create');
 
-  // Create Drive form state
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<DriveCategory>('Coastal Cleanup');
   const [isoDate, setIsoDate] = useState('2027-03-14');
@@ -48,16 +53,17 @@ export function OrganizerManagerModal({
     lng: 120.3869,
   });
 
-  // Complete Drive / Photo upload state
   const [selectedEventId, setSelectedEventId] = useState(events[0]?.id ?? '');
   const [trashKg, setTrashKg] = useState('120');
   const [seedlings, setSeedlings] = useState('0');
+  const [beforeFile, setBeforeFile] = useState<File | null>(null);
+  const [afterFile, setAfterFile] = useState<File | null>(null);
   const [beforePreview, setBeforePreview] = useState<string | undefined>(undefined);
   const [afterPreview, setAfterPreview] = useState<string | undefined>(undefined);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
 
   const pickerMapRef = useRef<HTMLDivElement | null>(null);
-  const mapObjRef = useRef<L.Map | null>(null);
-  const markerRef = useRef<L.Marker | null>(null);
 
   useEffect(() => {
     if (!isOpen || tab !== 'create' || !pickerMapRef.current) return;
@@ -67,8 +73,10 @@ export function OrganizerManagerModal({
       zoom: 11,
       scrollWheelZoom: false,
     });
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '&copy; OpenStreetMap',
+    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {
+      attribution: 'Tiles &copy; Esri',
+      maxZoom: 18,
+      className: 'ugat-tiles-modern',
     }).addTo(map);
 
     const marker = L.circleMarker([pinCoords.lat, pinCoords.lng], {
@@ -77,31 +85,32 @@ export function OrganizerManagerModal({
       weight: 2.5,
       fillColor: '#1B4332',
       fillOpacity: 1,
-    }).addTo(map) as unknown as L.Marker;
+    }).addTo(map);
 
     map.on('click', (e: L.LeafletMouseEvent) => {
       const next = { lat: Number(e.latlng.lat.toFixed(5)), lng: Number(e.latlng.lng.toFixed(5)) };
       setPinCoords(next);
-      (marker as unknown as L.CircleMarker).setLatLng([next.lat, next.lng]);
+      marker.setLatLng([next.lat, next.lng]);
     });
-
-    mapObjRef.current = map;
-    markerRef.current = marker;
 
     setTimeout(() => map.invalidateSize(), 150);
 
     return () => {
       map.remove();
-      mapObjRef.current = null;
-      markerRef.current = null;
     };
   }, [isOpen, tab]);
 
-  if (!isOpen) return null;
+  if (!isOpen || !currentUser) return null;
 
-  const readImageFile = (
+  const manageableEvents =
+    currentUser.role === 'admin'
+      ? events
+      : events.filter((e) => e.createdBy === currentUser.id);
+
+  const pickPhoto = (
     e: ChangeEvent<HTMLInputElement>,
-    setter: (dataUrl: string) => void
+    setFile: (f: File) => void,
+    setPreview: (url: string) => void
   ) => {
     const file = e.target.files?.[0];
     if (!file || !file.type.startsWith('image/')) {
@@ -112,71 +121,97 @@ export function OrganizerManagerModal({
       onNotify('Image must be under 4 MB.');
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') setter(reader.result);
-    };
-    reader.readAsDataURL(file);
+    setFile(file);
+    setPreview(URL.createObjectURL(file));
   };
 
-  const handleCreateSubmit = (e: FormEvent) => {
+  const handleCreateSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !location.trim()) {
+    if (!title.trim() || !location.trim() || saving) {
       onNotify('Please enter both a drive title and location.');
       return;
     }
-    const dateObj = new Date(`${isoDate}T06:00:00`);
-    const dateLabel = Number.isNaN(dateObj.getTime())
-      ? isoDate
-      : new Intl.DateTimeFormat('en-PH', {
-          month: 'short',
-          day: 'numeric',
-          year: 'numeric',
-        }).format(dateObj);
+    try {
+      setSaving(true);
+      const dateObj = new Date(`${isoDate}T06:00:00`);
+      const dateLabel = Number.isNaN(dateObj.getTime())
+        ? isoDate
+        : new Intl.DateTimeFormat('en-PH', {
+            month: 'short',
+            day: 'numeric',
+            year: 'numeric',
+          }).format(dateObj);
 
-    const created = onCreateEvent({
-      title,
-      category,
-      dateLabel,
-      isoDate,
-      timeLabel,
-      location,
-      municipality,
-      latitude: pinCoords.lat,
-      longitude: pinCoords.lng,
-      totalSpots: Number(totalSpots) || 50,
-      description:
-        description.trim() ||
-        'Community-led drive protecting Ilocos Sur coastlines and green buffers.',
-      assemblyPoint,
-      bringItems: 'Reusable water bottle, sun protection, and sturdy footwear',
-    });
+      const created = await onCreateEvent({
+        title,
+        category,
+        dateLabel,
+        isoDate,
+        timeLabel,
+        location,
+        municipality,
+        latitude: pinCoords.lat,
+        longitude: pinCoords.lng,
+        totalSpots: Number(totalSpots) || 50,
+        description:
+          description.trim() ||
+          'Community-led drive protecting Ilocos Sur coastlines and green buffers.',
+        assemblyPoint,
+        bringItems: 'Reusable water bottle, sun protection, and sturdy footwear',
+      });
 
-    if (created) {
-      onNotify(`Created "${created.title}" + auto-created its community chat!`);
-      setTitle('');
-      setLocation('');
-      setAssemblyPoint('');
-      setDescription('');
-      onClose();
+      if (created) {
+        onNotify(`Created "${created.title}" and its group chat!`);
+        setTitle('');
+        setLocation('');
+        setAssemblyPoint('');
+        setDescription('');
+        onClose();
+      }
+    } catch (err: unknown) {
+      onNotify(err instanceof Error ? err.message : 'Unable to create drive.');
+    } finally {
+      setSaving(false);
     }
   };
 
-  const handleCompleteSubmit = (e: FormEvent) => {
+  const handleCompleteSubmit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!selectedEventId) return;
-    const ok = onCompleteEvent(selectedEventId, {
-      trashKg: Number(trashKg) || 0,
-      seedlings: Number(seedlings) || 0,
-      beforeImageUrl: beforePreview,
-      afterImageUrl: afterPreview,
-    });
-    if (ok) {
-      onNotify('Before/after photos & final impact logged!');
-      setBeforePreview(undefined);
-      setAfterPreview(undefined);
-      onClose();
+    if (!selectedEventId || saving) return;
+    try {
+      setSaving(true);
+      const beforeUrl = beforeFile
+        ? await onUploadImage('event-photos', `${selectedEventId}/before`, beforeFile)
+        : undefined;
+      const afterUrl = afterFile
+        ? await onUploadImage('event-photos', `${selectedEventId}/after`, afterFile)
+        : undefined;
+
+      const ok = await onCompleteEvent(selectedEventId, {
+        trashKg: Number(trashKg) || 0,
+        seedlings: Number(seedlings) || 0,
+        beforeImageUrl: beforeUrl,
+        afterImageUrl: afterUrl,
+      });
+      if (ok) {
+        onNotify('Before/after photos & impact numbers saved!');
+        setBeforeFile(null);
+        setAfterFile(null);
+        setBeforePreview(undefined);
+        setAfterPreview(undefined);
+        onClose();
+      }
+    } catch (err: unknown) {
+      onNotify(err instanceof Error ? err.message : 'Upload failed.');
+    } finally {
+      setSaving(false);
     }
+  };
+
+  const handleConfirmDelete = async (eventId: string) => {
+    const ok = await onDeleteEvent(eventId);
+    setConfirmDeleteId(null);
+    onNotify(ok ? 'Drive removed.' : 'You can only remove drives you created.');
   };
 
   return (
@@ -194,16 +229,16 @@ export function OrganizerManagerModal({
         <div className="flex items-start justify-between px-6 pt-6 pb-4 border-b border-slate-100">
           <div>
             <h3 id="org-modal-title" className="font-display text-xl sm:text-2xl font-semibold text-[#1B4332]">
-              Organizer Event Manager
+              Create &amp; Manage Drives
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Create drives with auto-chat rooms or log before &amp; after documentation.
+              Every signed-in Volunteer / Organizer can host drives, upload photos, and manage their posts.
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close organizer manager"
+            aria-label="Close drive manager"
             className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl text-slate-500 hover:bg-slate-100 cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -211,7 +246,7 @@ export function OrganizerManagerModal({
         </div>
 
         <div className="px-6 pt-4">
-          <div className="inline-flex p-1 rounded-xl bg-slate-100 gap-1">
+          <div className="inline-flex flex-wrap p-1 rounded-xl bg-slate-100 gap-1">
             <button
               type="button"
               onClick={() => setTab('create')}
@@ -219,7 +254,7 @@ export function OrganizerManagerModal({
                 tab === 'create' ? 'bg-[#1B4332] text-white' : 'text-slate-600'
               }`}
             >
-              Create Drive
+              Add Drive
             </button>
             <button
               type="button"
@@ -228,12 +263,21 @@ export function OrganizerManagerModal({
                 tab === 'complete' ? 'bg-[#1B4332] text-white' : 'text-slate-600'
               }`}
             >
-              Before / After &amp; Log Impact
+              Photos &amp; Tally
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('manage')}
+              className={`min-h-[40px] px-4 rounded-lg text-xs sm:text-sm font-semibold cursor-pointer ${
+                tab === 'manage' ? 'bg-[#1B4332] text-white' : 'text-slate-600'
+              }`}
+            >
+              Remove Drives ({manageableEvents.length})
             </button>
           </div>
         </div>
 
-        {tab === 'create' ? (
+        {tab === 'create' && (
           <form onSubmit={handleCreateSubmit} className="p-6 space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
@@ -322,7 +366,7 @@ export function OrganizerManagerModal({
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1.5 flex items-center gap-1.5">
                 <MapPin className="w-3.5 h-3.5 text-[#0F766E]" />
-                <span>Tap map to place meetup pin ({pinCoords.lat}, {pinCoords.lng})</span>
+                <span>Tap map to set pin ({pinCoords.lat}, {pinCoords.lng})</span>
               </label>
               <div
                 ref={pickerMapRef}
@@ -353,13 +397,16 @@ export function OrganizerManagerModal({
 
             <button
               type="submit"
-              className="w-full min-h-[48px] rounded-xl bg-[#1B4332] hover:bg-[#122E22] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+              disabled={saving}
+              className="w-full min-h-[48px] rounded-xl bg-[#1B4332] hover:bg-[#122E22] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
             >
               <PlusCircle className="w-4 h-4" />
-              <span>Publish Drive &amp; Create Group Chat</span>
+              <span>{saving ? 'Publishing...' : 'Publish Drive & Create Group Chat'}</span>
             </button>
           </form>
-        ) : (
+        )}
+
+        {tab === 'complete' && (
           <form onSubmit={handleCompleteSubmit} className="p-6 space-y-4">
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">Select Drive</label>
@@ -406,12 +453,12 @@ export function OrganizerManagerModal({
                 ) : (
                   <Camera className="w-6 h-6 mx-auto text-slate-400 mb-1.5" />
                 )}
-                <span className="text-xs font-semibold text-slate-700 block">Upload Before Photo</span>
+                <span className="text-xs font-semibold text-slate-700 block">Before Photo</span>
                 <input
                   type="file"
                   accept="image/*"
                   className="hidden"
-                  onChange={(e) => readImageFile(e, setBeforePreview)}
+                  onChange={(e) => pickPhoto(e, setBeforeFile, setBeforePreview)}
                 />
               </label>
 
@@ -421,23 +468,77 @@ export function OrganizerManagerModal({
                 ) : (
                   <Camera className="w-6 h-6 mx-auto text-[#0F766E] mb-1.5" />
                 )}
-                <span className="text-xs font-semibold text-[#1B4332] block">Upload After Photo</span>
+                <span className="text-xs font-semibold text-[#1B4332] block">After Photo</span>
                 <input
                   type="file"
                   accept="image/*"
                   className="hidden"
-                  onChange={(e) => readImageFile(e, setAfterPreview)}
+                  onChange={(e) => pickPhoto(e, setAfterFile, setAfterPreview)}
                 />
               </label>
             </div>
 
             <button
               type="submit"
-              className="w-full min-h-[48px] rounded-xl bg-[#0F766E] hover:bg-[#0D5E58] text-white text-sm font-semibold cursor-pointer"
+              disabled={saving}
+              className="w-full min-h-[48px] rounded-xl bg-[#0F766E] hover:bg-[#0D5E58] text-white text-sm font-semibold cursor-pointer disabled:opacity-60"
             >
-              Save Documentation &amp; Update Totals
+              {saving ? 'Uploading...' : 'Save Documentation & Update Totals'}
             </button>
           </form>
+        )}
+
+        {tab === 'manage' && (
+          <div className="p-6 space-y-3">
+            {manageableEvents.length === 0 ? (
+              <p className="text-sm text-slate-500 text-center py-8">
+                {currentUser.role === 'admin'
+                  ? 'No drives available to remove.'
+                  : 'You have not created any drives yet. Create a drive and you can manage or delete it anytime here.'}
+              </p>
+            ) : (
+              manageableEvents.map((evt) => (
+                <div
+                  key={evt.id}
+                  className="rounded-xl border border-slate-200 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                >
+                  <div>
+                    <p className="text-sm font-semibold text-[#1B4332]">{evt.title}</p>
+                    <p className="text-xs text-slate-500">
+                      {evt.dateLabel} · {evt.municipality}
+                    </p>
+                  </div>
+                  {confirmDeleteId === evt.id ? (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleConfirmDelete(evt.id)}
+                        className="min-h-[38px] px-3 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer"
+                      >
+                        Confirm Remove
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteId(null)}
+                        className="min-h-[38px] px-3 rounded-lg bg-slate-100 text-slate-700 text-xs font-medium cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteId(evt.id)}
+                      className="min-h-[38px] px-3 rounded-lg border border-red-200 text-red-700 hover:bg-red-50 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>Delete Drive</span>
+                    </button>
+                  )}
+                </div>
+              ))
+            )}
+          </div>
         )}
       </div>
     </div>

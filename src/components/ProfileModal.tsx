@@ -10,7 +10,8 @@ interface ProfileModalProps {
   onClose: () => void;
   onUpdateProfile: (
     patch: Partial<Pick<UserProfile, 'fullName' | 'bio' | 'municipality' | 'barangay' | 'avatarUrl'>>
-  ) => void;
+  ) => Promise<void>;
+  onUploadAvatar: (bucket: 'avatars', folder: string, file: File) => Promise<string>;
   onViewBadge: (rsvp: RsvpRecord) => void;
   onOpenEventChat: (eventId: string) => void;
   onSignOut: () => void;
@@ -23,6 +24,7 @@ export function ProfileModal({
   rsvps,
   onClose,
   onUpdateProfile,
+  onUploadAvatar,
   onViewBadge,
   onOpenEventChat,
   onSignOut,
@@ -32,6 +34,7 @@ export function ProfileModal({
   const [bio, setBio] = useState('');
   const [municipality, setMunicipality] = useState('Vigan City');
   const [barangay, setBarangay] = useState('');
+  const [uploading, setUploading] = useState(false);
 
   useEffect(() => {
     if (user && isOpen) {
@@ -44,41 +47,33 @@ export function ProfileModal({
 
   if (!isOpen || !user) return null;
 
-  const myRsvps = rsvps.filter(
-    (r) => r.userId === user.id || r.contact.toLowerCase() === user.email.toLowerCase()
-  );
+  const myRsvps = rsvps.filter((r) => r.userId === user.id);
 
-  const handleAvatarChange = (e: ChangeEvent<HTMLInputElement>) => {
+  const handleAvatarChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      onNotify('Please select an image file (JPG, PNG, or WebP).');
-      return;
+    try {
+      setUploading(true);
+      const url = await onUploadAvatar('avatars', user.id, file);
+      await onUpdateProfile({ avatarUrl: url });
+      onNotify('Profile photo uploaded.');
+    } catch (err: unknown) {
+      onNotify(err instanceof Error ? err.message : 'Unable to upload photo.');
+    } finally {
+      setUploading(false);
     }
-    if (file.size > 3 * 1024 * 1024) {
-      onNotify('Please choose an image smaller than 3 MB.');
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        onUpdateProfile({ avatarUrl: reader.result });
-        onNotify('Profile photo updated.');
-      }
-    };
-    reader.readAsDataURL(file);
   };
 
-  const handleSave = (e: FormEvent) => {
+  const handleSave = async (e: FormEvent) => {
     e.preventDefault();
     if (!fullName.trim()) return;
-    onUpdateProfile({
+    await onUpdateProfile({
       fullName: fullName.trim(),
       bio: bio.trim(),
       municipality,
       barangay: barangay.trim(),
     });
-    onNotify('Volunteer profile saved.');
+    onNotify('Profile updated.');
   };
 
   return (
@@ -96,10 +91,10 @@ export function ProfileModal({
         <div className="flex items-start justify-between px-6 pt-6 pb-4 border-b border-slate-100">
           <div>
             <h3 id="profile-modal-title" className="font-display text-xl sm:text-2xl font-semibold text-[#1B4332]">
-              Volunteer Profile
+              My Account
             </h3>
-            <p className="text-xs text-slate-500 mt-0.5 capitalize">
-              Role: {user.role === 'admin' ? 'Super Admin' : user.role} · {user.email}
+            <p className="text-xs text-slate-500 mt-0.5">
+              {user.role === 'admin' ? 'Admin' : 'Volunteer / Organizer'} · {user.email}
             </p>
           </div>
           <button
@@ -113,7 +108,6 @@ export function ProfileModal({
         </div>
 
         <div className="p-6 space-y-6">
-          {/* Avatar + Personal Impact Summary */}
           <div className="flex flex-col sm:flex-row sm:items-center gap-5">
             <div className="relative self-start">
               {user.avatarUrl ? (
@@ -124,7 +118,7 @@ export function ProfileModal({
                 />
               ) : (
                 <div className="w-20 h-20 rounded-2xl bg-[#1B4332] text-[#D8F3DC] font-display text-2xl font-semibold flex items-center justify-center">
-                  {(user.fullName || 'V').slice(0, 1).toUpperCase()}
+                  {(user.fullName || 'U').slice(0, 1).toUpperCase()}
                 </div>
               )}
               <label className="absolute -bottom-1.5 -right-1.5 w-8 h-8 rounded-lg bg-[#0F766E] hover:bg-[#0D5E58] text-white flex items-center justify-center cursor-pointer shadow-sm">
@@ -132,6 +126,7 @@ export function ProfileModal({
                 <input
                   type="file"
                   accept="image/*"
+                  disabled={uploading}
                   onChange={handleAvatarChange}
                   className="hidden"
                   aria-label="Upload profile photo"
@@ -161,7 +156,6 @@ export function ProfileModal({
             </div>
           </div>
 
-          {/* Editable Profile Form */}
           <form onSubmit={handleSave} className="space-y-3.5">
             <div>
               <label className="block text-xs font-medium text-slate-600 mb-1">Full Name</label>
@@ -169,7 +163,7 @@ export function ProfileModal({
                 type="text"
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
-                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 text-sm text-slate-900 focus:outline-none focus:border-[#0F766E]"
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 text-sm text-slate-900"
               />
             </div>
 
@@ -179,7 +173,7 @@ export function ProfileModal({
                 rows={2}
                 value={bio}
                 onChange={(e) => setBio(e.target.value)}
-                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm text-slate-900 focus:outline-none focus:border-[#0F766E] resize-none"
+                className="w-full px-3.5 py-2 rounded-xl border border-slate-300 text-sm text-slate-900 resize-none"
               />
             </div>
 
@@ -189,7 +183,7 @@ export function ProfileModal({
                 <select
                   value={municipality}
                   onChange={(e) => setMunicipality(e.target.value)}
-                  className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-sm text-slate-900 focus:outline-none focus:border-[#0F766E]"
+                  className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-sm text-slate-900"
                 >
                   {ILOCOS_SUR_MUNICIPALITIES.map((town) => (
                     <option key={town} value={town}>
@@ -205,7 +199,7 @@ export function ProfileModal({
                   value={barangay}
                   onChange={(e) => setBarangay(e.target.value)}
                   placeholder="e.g., Brgy. Puro"
-                  className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 text-sm text-slate-900 focus:outline-none focus:border-[#0F766E]"
+                  className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 text-sm text-slate-900"
                 />
               </div>
             </div>
@@ -229,14 +223,13 @@ export function ProfileModal({
             </div>
           </form>
 
-          {/* Joined Drives History */}
           <div className="pt-4 border-t border-slate-100">
             <h4 className="font-display text-lg font-semibold text-[#1B4332] mb-3">
               Joined Drives &amp; Badges ({myRsvps.length})
             </h4>
             {myRsvps.length === 0 ? (
               <p className="text-sm text-slate-500">
-                RSVP to any upcoming drive to unlock your digital badge and community group chat here.
+                RSVP to any drive to unlock its digital badge and real-time group chat.
               </p>
             ) : (
               <div className="space-y-2.5">

@@ -1,14 +1,13 @@
-import { Mail, RotateCcw, Sprout } from 'lucide-react';
+import { Mail, Sprout } from 'lucide-react';
 import { isSafeHttpUrl } from '../lib/supabase';
 import { SiteSettings } from '../types/advocacy';
 
 interface FooterProps {
   settings: SiteSettings;
   onPartnerClick: () => void;
-  onResetDemo: () => void;
 }
 
-export function Footer({ settings, onPartnerClick, onResetDemo }: FooterProps) {
+export function Footer({ settings, onPartnerClick }: FooterProps) {
   const safeFacebook = isSafeHttpUrl(settings.facebookUrl)
     ? settings.facebookUrl
     : 'https://facebook.com';
@@ -63,66 +62,26 @@ export function Footer({ settings, onPartnerClick, onResetDemo }: FooterProps) {
           <div>
             <h3 className="text-sm font-semibold text-white mb-3">Explore</h3>
             <ul className="space-y-2.5 text-sm text-slate-300">
-              <li>
-                <a href="#impact" className="hover:text-white transition-colors">
-                  Live Impact
-                </a>
-              </li>
-              <li>
-                <a href="#events" className="hover:text-white transition-colors">
-                  Upcoming Drives
-                </a>
-              </li>
-              <li>
-                <a href="#map" className="hover:text-white transition-colors">
-                  Impact Map
-                </a>
-              </li>
-              <li>
-                <a href="#sites" className="hover:text-white transition-colors">
-                  Ilocos Sur Sites
-                </a>
-              </li>
-              <li>
-                <a href="#about" className="hover:text-white transition-colors">
-                  About the Advocate
-                </a>
-              </li>
+              <li><a href="#impact" className="hover:text-white transition-colors">Live Impact</a></li>
+              <li><a href="#events" className="hover:text-white transition-colors">Upcoming Drives</a></li>
+              <li><a href="#map" className="hover:text-white transition-colors">Impact Map</a></li>
+              <li><a href="#sites" className="hover:text-white transition-colors">Ilocos Sur Sites</a></li>
+              <li><a href="#about" className="hover:text-white transition-colors">About the Advocate</a></li>
             </ul>
           </div>
 
           <div>
             <h3 className="text-sm font-semibold text-white mb-3">Connect</h3>
             <ul className="space-y-2.5 text-sm text-slate-300">
-              <li>
-                <a href={safeFacebook} target="_blank" rel="noreferrer" className="hover:text-white transition-colors">
-                  Facebook Page
-                </a>
-              </li>
-              <li>
-                <a href={safeInstagram} target="_blank" rel="noreferrer" className="hover:text-white transition-colors">
-                  Instagram Stories
-                </a>
-              </li>
-              <li>
-                <a href={safeTiktok} target="_blank" rel="noreferrer" className="hover:text-white transition-colors">
-                  TikTok Field Logs
-                </a>
-              </li>
+              <li><a href={safeFacebook} target="_blank" rel="noreferrer" className="hover:text-white transition-colors">Facebook</a></li>
+              <li><a href={safeInstagram} target="_blank" rel="noreferrer" className="hover:text-white transition-colors">Instagram</a></li>
+              <li><a href={safeTiktok} target="_blank" rel="noreferrer" className="hover:text-white transition-colors">TikTok</a></li>
             </ul>
           </div>
         </div>
 
-        <div className="mt-12 pt-6 border-t border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-400">
+        <div className="mt-12 pt-6 border-t border-white/10 text-xs text-slate-400">
           <p>© {new Date().getFullYear()} {settings.footerText}</p>
-          <button
-            type="button"
-            onClick={onResetDemo}
-            className="self-start sm:self-auto inline-flex items-center gap-1.5 text-slate-400 hover:text-[#D8F3DC] transition-colors cursor-pointer"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            <span>Reset sample data</span>
-          </button>
         </div>
       </div>
     </footer>

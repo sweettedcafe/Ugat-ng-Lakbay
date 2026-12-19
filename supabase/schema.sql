@@ -1,17 +1,31 @@
 -- =====================================================================
 -- UGAT NG LAKBAY — SUPABASE POSTGRESQL SCHEMA + TRIGGERS + RLS
--- Paste and run in your Supabase project's SQL Editor.
+-- 2 Roles: 'volunteer_organizer' (default — can RSVP & manage drives)
+--          'admin' (full CMS, role manager, broadcasts, delete any drive)
+-- Run this entire file in Supabase Dashboard -> SQL Editor -> Run.
 -- =====================================================================
 
 create extension if not exists "pgcrypto";
 
-create type public.user_role as enum ('volunteer', 'organizer', 'admin');
-create type public.drive_category as enum ('coastal_cleanup', 'tree_mangrove_planting');
-create type public.photo_stage as enum ('before', 'after', 'highlight');
-create type public.rsvp_status as enum ('confirmed', 'attended', 'cancelled');
+-- Drop old enum if upgrading from an earlier schema (safe on fresh DB)
+do $$
+begin
+  if not exists (select 1 from pg_type where typname = 'user_role') then
+    create type public.user_role as enum ('volunteer_organizer', 'admin');
+  end if;
+  if not exists (select 1 from pg_type where typname = 'drive_category') then
+    create type public.drive_category as enum ('coastal_cleanup', 'tree_mangrove_planting');
+  end if;
+  if not exists (select 1 from pg_type where typname = 'photo_stage') then
+    create type public.photo_stage as enum ('before', 'after', 'highlight');
+  end if;
+  if not exists (select 1 from pg_type where typname = 'rsvp_status') then
+    create type public.rsvp_status as enum ('confirmed', 'attended', 'cancelled');
+  end if;
+end $$;
 
--- 1. Profiles (public display info; role locked by trigger + RLS)
-create table public.profiles (
+-- 1. Profiles (defaults to 'volunteer_organizer'; role locked against self-escalation)
+create table if not exists public.profiles (
   id uuid primary key references auth.users (id) on delete cascade,
   email text not null unique,
   full_name text not null default '',
@@ -19,32 +33,33 @@ create table public.profiles (
   municipality text default 'Vigan City',
   barangay text default '',
   avatar_url text,
-  role public.user_role not null default 'volunteer',
+  role public.user_role not null default 'volunteer_organizer',
   total_trash_kg numeric(10, 2) not null default 0,
   total_seedlings_planted integer not null default 0,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
 
--- 2. Private Push Tokens (kept out of public profile reads)
-create table public.user_push_tokens (
+-- 2. Private Push Tokens (only readable by owner or admin)
+create table if not exists public.user_push_tokens (
   user_id uuid primary key references public.profiles (id) on delete cascade,
   expo_push_token text not null,
-  platform text not null default 'android' check (platform in ('android', 'ios')),
+  platform text not null default 'android' check (platform in ('android', 'ios', 'web')),
   updated_at timestamptz not null default now()
 );
 
 -- 3. Events / Drives
-create table public.events (
+create table if not exists public.events (
   id uuid primary key default gen_random_uuid(),
   title text not null,
   description text not null default '',
   category public.drive_category not null,
-  event_date timestamptz not null,
-  end_time text default '',
+  event_date date not null,
+  end_time text default '6:00 AM – 9:30 AM',
   location_name text not null,
   municipality text not null,
   assembly_point text default '',
+  bring_items text default 'Reusable water bottle, sun hat, and sturdy footwear',
   latitude double precision not null check (latitude between -90 and 90),
   longitude double precision not null check (longitude between -180 and 180),
   max_volunteers integer not null default 50 check (max_volunteers > 0),
@@ -52,16 +67,21 @@ create table public.events (
   trash_collected_kg numeric(10, 2) not null default 0,
   seedlings_planted integer not null default 0,
   cover_image_url text,
+  before_image_url text,
+  after_image_url text,
   created_by uuid references public.profiles (id) on delete set null,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
 
 -- 4. RSVPs
-create table public.rsvps (
+create table if not exists public.rsvps (
   id uuid primary key default gen_random_uuid(),
   event_id uuid not null references public.events (id) on delete cascade,
   user_id uuid not null references public.profiles (id) on delete cascade,
+  full_name text not null default '',
+  contact text not null default '',
+  barangay text not null default '',
   group_size integer not null default 1 check (group_size between 1 and 15),
   status public.rsvp_status not null default 'confirmed',
   badge_code text not null unique default ('UNL-' || upper(substr(md5(random()::text), 1, 6))),
@@ -70,7 +90,7 @@ create table public.rsvps (
 );
 
 -- 5. Event Photos (Before / After / Highlight)
-create table public.event_photos (
+create table if not exists public.event_photos (
   id uuid primary key default gen_random_uuid(),
   event_id uuid not null references public.events (id) on delete cascade,
   stage public.photo_stage not null default 'after',
@@ -80,38 +100,82 @@ create table public.event_photos (
   created_at timestamptz not null default now()
 );
 
--- 6. Auto-Created Community Chat Rooms
-create table public.chat_rooms (
+-- 6. Field Impact Logs
+create table if not exists public.impact_logs (
+  id uuid primary key default gen_random_uuid(),
+  location text not null,
+  trash_kg_added numeric(10, 2) not null default 0 check (trash_kg_added >= 0),
+  seedlings_added integer not null default 0 check (seedlings_added >= 0),
+  volunteers_added integer not null default 0 check (volunteers_added >= 0),
+  drive_completed boolean not null default false,
+  note text default '',
+  logged_by uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now()
+);
+
+-- 7. Partner Inquiries (Host or Sponsor a Drive)
+create table if not exists public.partner_inquiries (
+  id uuid primary key default gen_random_uuid(),
+  organization text not null check (char_length(trim(organization)) between 1 and 160),
+  contact_name text not null check (char_length(trim(contact_name)) between 1 and 120),
+  contact_info text not null check (char_length(trim(contact_info)) between 1 and 160),
+  partner_type text not null check (char_length(trim(partner_type)) between 1 and 80),
+  message text default '' check (char_length(message) <= 2000),
+  status text not null default 'new' check (status in ('new', 'reviewed', 'contacted')),
+  email_notification_sent boolean not null default false,
+  notified_emails text[] not null default '{}',
+  created_at timestamptz not null default now()
+);
+
+-- Safe additive migrations if upgrading an existing database
+alter table public.partner_inquiries add column if not exists status text not null default 'new';
+alter table public.partner_inquiries add column if not exists email_notification_sent boolean not null default false;
+alter table public.partner_inquiries add column if not exists notified_emails text[] not null default '{}';
+
+-- 8. Auto-Created Event Group Chat Rooms (1:1 with events)
+create table if not exists public.chat_rooms (
   id uuid primary key default gen_random_uuid(),
   event_id uuid not null unique references public.events (id) on delete cascade,
   name text not null,
   created_at timestamptz not null default now()
 );
 
-create table public.chat_room_members (
+create table if not exists public.chat_room_members (
   room_id uuid not null references public.chat_rooms (id) on delete cascade,
   user_id uuid not null references public.profiles (id) on delete cascade,
   joined_at timestamptz not null default now(),
   primary key (room_id, user_id)
 );
 
-create table public.chat_messages (
+-- Realtime Chat Messages (supports text AND/OR uploaded picture URL)
+create table if not exists public.chat_messages (
   id uuid primary key default gen_random_uuid(),
   room_id uuid not null references public.chat_rooms (id) on delete cascade,
   sender_id uuid not null references public.profiles (id) on delete cascade,
-  body text not null check (char_length(trim(body)) between 1 and 2000),
-  created_at timestamptz not null default now()
+  sender_name text not null default 'Eco-Volunteer',
+  sender_role text not null default 'volunteer_organizer',
+  body text not null default '' check (char_length(body) <= 2000),
+  image_url text,
+  created_at timestamptz not null default now(),
+  constraint chat_message_has_content check (char_length(trim(body)) > 0 or image_url is not null)
 );
 
--- 7. Dynamic Site Settings (Super Admin CMS)
-create table public.site_settings (
+-- 9. Dynamic Site Settings (Super Admin CMS: About Advocate, Social Links & Copy)
+create table if not exists public.site_settings (
   id integer primary key default 1 check (id = 1),
   app_name text not null default 'Ugat ng Lakbay',
   tagline text not null default 'Every step leaves a root. Every root builds a future.',
   hero_headline text not null default 'Every step leaves a root. Every root builds a future.',
   hero_subtext text not null default 'Turning every community journey into cleaner shorelines, thriving mangrove belts, and measurable action across Ilocos Sur.',
+  about_eyebrow text not null default 'About the Advocate',
+  about_title text not null default 'Rooted in service, built to last beyond the spotlight',
   about_mission text not null default 'Ugat ng Lakbay began with a simple belief: advocacy should be seen in footprints along the tide line and saplings taking hold in the soil—not only in speeches on a stage.',
+  about_story text not null default 'By partnering directly with barangay leaders, SK youth councils, fisherfolk families, and local schools across Ilocos Sur, we turn environmental awareness into recurring, trackable community drives.',
   advocate_name text not null default '[Client''s Name]',
+  advocate_role text not null default 'Environmental Advocate · Ilocos Sur',
+  advocate_image_url text,
+  advocate_gallery_urls jsonb not null default '[]'::jsonb,
+  about_pillars jsonb not null default '[{"number":"01.","title":"Coastal Stewardship","detail":"Regular shoreline sweeps with full waste sorting and weigh-ins so barangays know exactly what debris reaches their coasts."},{"number":"02.","title":"Native Roots & Mangroves","detail":"Planting climate-resilient Rhizophora propagules and native hardwood saplings suited to Ilocos Sur estuaries and ridges."},{"number":"03.","title":"Action Beyond the Stage","detail":"Documented dates, local volunteer rosters, and transparent counts built to outlast a single pageant season."}]'::jsonb,
   facebook_url text not null default 'https://facebook.com',
   instagram_url text not null default 'https://instagram.com',
   tiktok_url text not null default 'https://tiktok.com',
@@ -121,35 +185,56 @@ create table public.site_settings (
   updated_at timestamptz not null default now()
 );
 
+-- Safe additive migrations if upgrading an existing database
+alter table public.site_settings add column if not exists about_eyebrow text not null default 'About the Advocate';
+alter table public.site_settings add column if not exists about_title text not null default 'Rooted in service, built to last beyond the spotlight';
+alter table public.site_settings add column if not exists about_story text not null default 'By partnering directly with barangay leaders, SK youth councils, fisherfolk families, and local schools across Ilocos Sur, we turn environmental awareness into recurring, trackable community drives.';
+alter table public.site_settings add column if not exists advocate_role text not null default 'Environmental Advocate · Ilocos Sur';
+alter table public.site_settings add column if not exists advocate_image_url text;
+alter table public.site_settings add column if not exists advocate_gallery_urls jsonb not null default '[]'::jsonb;
+alter table public.site_settings add column if not exists about_pillars jsonb not null default '[{"number":"01.","title":"Coastal Stewardship","detail":"Regular shoreline sweeps with full waste sorting and weigh-ins so barangays know exactly what debris reaches their coasts."},{"number":"02.","title":"Native Roots & Mangroves","detail":"Planting climate-resilient Rhizophora propagules and native hardwood saplings suited to Ilocos Sur estuaries and ridges."},{"number":"03.","title":"Action Beyond the Stage","detail":"Documented dates, local volunteer rosters, and transparent counts built to outlast a single pageant season."}]'::jsonb;
+
 insert into public.site_settings (id) values (1) on conflict (id) do nothing;
 
--- 8. Notifications Broadcast Log
-create table public.notifications (
+-- 10. Broadcast Push / In-App Alert Notifications
+create table if not exists public.notifications (
   id uuid primary key default gen_random_uuid(),
   title text not null check (char_length(trim(title)) between 1 and 120),
   body text not null check (char_length(trim(body)) between 1 and 500),
   sent_by uuid references public.profiles (id) on delete set null,
+  sent_by_name text not null default 'Admin',
   recipient_count integer not null default 0,
   created_at timestamptz not null default now()
 );
 
-create index idx_events_date on public.events (event_date asc);
-create index idx_rsvps_event on public.rsvps (event_id);
-create index idx_rsvps_user on public.rsvps (user_id);
-create index idx_chat_messages_room on public.chat_messages (room_id, created_at desc);
+create index if not exists idx_events_date on public.events (event_date asc);
+create index if not exists idx_rsvps_event on public.rsvps (event_id);
+create index if not exists idx_rsvps_user on public.rsvps (user_id);
+create index if not exists idx_chat_messages_room on public.chat_messages (room_id, created_at asc);
+create index if not exists idx_chat_members_user on public.chat_room_members (user_id);
 
--- Helper Functions (SECURITY DEFINER with locked search_path)
+-- =====================================================================
+-- HELPER FUNCTIONS (SECURITY DEFINER with locked search_path)
+-- =====================================================================
+
 create or replace function public.is_admin()
 returns boolean language sql stable security definer set search_path = '' as $$
   select coalesce((select role = 'admin' from public.profiles where id = auth.uid()), false);
 $$;
 
-create or replace function public.is_organizer_or_admin()
+create or replace function public.is_room_member(p_room_id uuid)
 returns boolean language sql stable security definer set search_path = '' as $$
-  select coalesce((select role in ('organizer', 'admin') from public.profiles where id = auth.uid()), false);
+  select exists (
+    select 1 from public.chat_room_members
+    where room_id = p_room_id and user_id = auth.uid()
+  );
 $$;
 
--- Trigger: Create Volunteer Profile on Signup
+-- =====================================================================
+-- AUTOMATION TRIGGERS
+-- =====================================================================
+
+-- Auto-create Volunteer/Organizer profile when someone signs up with Google
 create or replace function public.handle_new_user()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
@@ -157,54 +242,61 @@ begin
   values (
     new.id,
     coalesce(new.email, ''),
-    coalesce(new.raw_user_meta_data ->> 'full_name', new.raw_user_meta_data ->> 'name', ''),
+    coalesce(new.raw_user_meta_data ->> 'full_name', new.raw_user_meta_data ->> 'name', split_part(coalesce(new.email, ''), '@', 1)),
     new.raw_user_meta_data ->> 'avatar_url',
-    'volunteer'
-  ) on conflict (id) do nothing;
+    'volunteer_organizer'
+  )
+  on conflict (id) do update set
+    full_name = case when public.profiles.full_name = '' then excluded.full_name else public.profiles.full_name end,
+    avatar_url = coalesce(public.profiles.avatar_url, excluded.avatar_url);
   return new;
 end;
 $$;
 
+drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created
   after insert on auth.users for each row execute function public.handle_new_user();
 
--- Trigger: Protect role column from non-admin changes
+-- Protect role column from non-admin changes
 create or replace function public.protect_profile_role()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
   if new.role is distinct from old.role and not public.is_admin() then
-    raise exception 'Only Super Admins may change user roles.';
+    raise exception 'Only Admins may change user roles.';
   end if;
   new.updated_at := now();
   return new;
 end;
 $$;
 
+drop trigger if exists trg_protect_profile_role on public.profiles;
 create trigger trg_protect_profile_role
   before update on public.profiles for each row execute function public.protect_profile_role();
 
--- Trigger: Auto-create chat room when event is inserted
+-- Auto-create chat room when ANY drive is created & add creator as member
 create or replace function public.create_chat_room_for_event()
 returns trigger language plpgsql security definer set search_path = '' as $$
 declare v_room_id uuid;
 begin
   insert into public.chat_rooms (event_id, name)
-  values (new.id, new.title || ' — Community Chat')
+  values (new.id, new.title || ' — Group Chat')
   on conflict (event_id) do nothing
   returning id into v_room_id;
 
   if v_room_id is not null and new.created_by is not null then
     insert into public.chat_room_members (room_id, user_id)
-    values (v_room_id, new.created_by) on conflict do nothing;
+    values (v_room_id, new.created_by)
+    on conflict do nothing;
   end if;
   return new;
 end;
 $$;
 
+drop trigger if exists on_event_created_make_chat on public.events;
 create trigger on_event_created_make_chat
   after insert on public.events for each row execute function public.create_chat_room_for_event();
 
--- Trigger: Auto-add/remove chat member on RSVP status change
+-- Auto-add/remove user from drive chat room when RSVP is created/updated
 create or replace function public.sync_chat_member_on_rsvp()
 returns trigger language plpgsql security definer set search_path = '' as $$
 declare v_room_id uuid;
@@ -214,7 +306,8 @@ begin
 
   if new.status in ('confirmed', 'attended') then
     insert into public.chat_room_members (room_id, user_id)
-    values (v_room_id, new.user_id) on conflict do nothing;
+    values (v_room_id, new.user_id)
+    on conflict do nothing;
   elsif new.status = 'cancelled' then
     delete from public.chat_room_members where room_id = v_room_id and user_id = new.user_id;
   end if;
@@ -222,76 +315,182 @@ begin
 end;
 $$;
 
+drop trigger if exists on_rsvp_sync_chat_member on public.rsvps;
 create trigger on_rsvp_sync_chat_member
   after insert or update of status on public.rsvps for each row execute function public.sync_chat_member_on_rsvp();
 
--- Row Level Security
+-- =====================================================================
+-- ROW LEVEL SECURITY (RLS)
+-- =====================================================================
+
 alter table public.profiles enable row level security;
 alter table public.user_push_tokens enable row level security;
 alter table public.events enable row level security;
 alter table public.rsvps enable row level security;
 alter table public.event_photos enable row level security;
+alter table public.impact_logs enable row level security;
+alter table public.partner_inquiries enable row level security;
 alter table public.chat_rooms enable row level security;
 alter table public.chat_room_members enable row level security;
 alter table public.chat_messages enable row level security;
 alter table public.site_settings enable row level security;
 alter table public.notifications enable row level security;
 
-create policy "Profiles readable by authenticated" on public.profiles for select to authenticated using (true);
+-- Profiles
+drop policy if exists "Profiles readable by authenticated users" on public.profiles;
+create policy "Profiles readable by authenticated users" on public.profiles for select to authenticated using (true);
+drop policy if exists "Users update own profile" on public.profiles;
 create policy "Users update own profile" on public.profiles for update to authenticated using (auth.uid() = id) with check (auth.uid() = id);
+drop policy if exists "Admins update any profile" on public.profiles;
 create policy "Admins update any profile" on public.profiles for update to authenticated using (public.is_admin()) with check (public.is_admin());
 
+-- Push tokens
+drop policy if exists "Users manage own push token" on public.user_push_tokens;
 create policy "Users manage own push token" on public.user_push_tokens for all to authenticated using (auth.uid() = user_id) with check (auth.uid() = user_id);
+drop policy if exists "Admins read push tokens" on public.user_push_tokens;
 create policy "Admins read push tokens" on public.user_push_tokens for select to authenticated using (public.is_admin());
 
+-- Events: Everyone can view; ANY signed-in Volunteer/Organizer or Admin can add/edit drives;
+-- Creators can delete their own drives; Admins can delete ANY drive.
+drop policy if exists "Events publicly viewable" on public.events;
 create policy "Events publicly viewable" on public.events for select using (true);
-create policy "Staff create events" on public.events for insert to authenticated with check (public.is_organizer_or_admin());
-create policy "Staff update events" on public.events for update to authenticated using (public.is_organizer_or_admin()) with check (public.is_organizer_or_admin());
-create policy "Admins delete events" on public.events for delete to authenticated using (public.is_admin());
+drop policy if exists "Signed-in users can create drives" on public.events;
+create policy "Signed-in users can create drives" on public.events for insert to authenticated with check (created_by = auth.uid() or public.is_admin());
+drop policy if exists "Creators & Admins can update drives" on public.events;
+create policy "Creators & Admins can update drives" on public.events for update to authenticated using (created_by = auth.uid() or public.is_admin()) with check (created_by = auth.uid() or public.is_admin());
+drop policy if exists "Creators & Admins can delete drives" on public.events;
+create policy "Creators & Admins can delete drives" on public.events for delete to authenticated using (created_by = auth.uid() or public.is_admin());
 
-create policy "Users read own RSVPs; staff read all" on public.rsvps for select to authenticated using (auth.uid() = user_id or public.is_organizer_or_admin());
-create policy "Users create own RSVP" on public.rsvps for insert to authenticated with check (auth.uid() = user_id);
-create policy "Users/staff update RSVP" on public.rsvps for update to authenticated using (auth.uid() = user_id or public.is_organizer_or_admin());
-create policy "Users/admin delete RSVP" on public.rsvps for delete to authenticated using (auth.uid() = user_id or public.is_admin());
+-- RSVPs
+drop policy if exists "RSVPs readable publicly for counts or scoped to user" on public.rsvps;
+create policy "RSVPs readable publicly for counts or scoped to user" on public.rsvps for select using (true);
+drop policy if exists "Signed-in users RSVP for themselves" on public.rsvps;
+create policy "Signed-in users RSVP for themselves" on public.rsvps for insert to authenticated with check (auth.uid() = user_id);
+drop policy if exists "Users update own RSVP or Admin" on public.rsvps;
+create policy "Users update own RSVP or Admin" on public.rsvps for update to authenticated using (auth.uid() = user_id or public.is_admin());
+drop policy if exists "Users delete own RSVP or Admin" on public.rsvps;
+create policy "Users delete own RSVP or Admin" on public.rsvps for delete to authenticated using (auth.uid() = user_id or public.is_admin());
 
+-- Event Photos
+drop policy if exists "Photos publicly viewable" on public.event_photos;
 create policy "Photos publicly viewable" on public.event_photos for select using (true);
-create policy "Staff insert photos" on public.event_photos for insert to authenticated with check (public.is_organizer_or_admin());
-create policy "Staff delete photos" on public.event_photos for delete to authenticated using (public.is_organizer_or_admin());
+drop policy if exists "Signed-in users upload drive photos" on public.event_photos;
+create policy "Signed-in users upload drive photos" on public.event_photos for insert to authenticated with check (uploaded_by = auth.uid() or public.is_admin());
+drop policy if exists "Uploaders & Admins delete photos" on public.event_photos;
+create policy "Uploaders & Admins delete photos" on public.event_photos for delete to authenticated using (uploaded_by = auth.uid() or public.is_admin());
 
-create policy "Members read chat rooms" on public.chat_rooms for select to authenticated using (
-  public.is_organizer_or_admin() or exists (select 1 from public.chat_room_members m where m.room_id = chat_rooms.id and m.user_id = auth.uid())
+-- Impact Logs
+drop policy if exists "Impact logs publicly viewable" on public.impact_logs;
+create policy "Impact logs publicly viewable" on public.impact_logs for select using (true);
+drop policy if exists "Signed-in users log impact" on public.impact_logs;
+create policy "Signed-in users log impact" on public.impact_logs for insert to authenticated with check (logged_by = auth.uid() or public.is_admin());
+
+-- Partner Inquiries (anyone can submit; only admins read, update status, or delete)
+drop policy if exists "Anyone can submit partner inquiry" on public.partner_inquiries;
+create policy "Anyone can submit partner inquiry" on public.partner_inquiries for insert with check (true);
+drop policy if exists "Admins read partner inquiries" on public.partner_inquiries;
+create policy "Admins read partner inquiries" on public.partner_inquiries for select to authenticated using (public.is_admin());
+drop policy if exists "Admins update partner inquiries" on public.partner_inquiries;
+create policy "Admins update partner inquiries" on public.partner_inquiries for update to authenticated using (public.is_admin()) with check (public.is_admin());
+drop policy if exists "Admins delete partner inquiries" on public.partner_inquiries;
+create policy "Admins delete partner inquiries" on public.partner_inquiries for delete to authenticated using (public.is_admin());
+
+-- Chat Rooms & Messages: STRICT — users only see rooms they JOINED (or created), Admins see all!
+drop policy if exists "Members or Admins view chat rooms" on public.chat_rooms;
+create policy "Members or Admins view chat rooms" on public.chat_rooms for select to authenticated using (
+  public.is_admin() or public.is_room_member(chat_rooms.id)
 );
-create policy "Members read membership" on public.chat_room_members for select to authenticated using (
-  auth.uid() = user_id or public.is_organizer_or_admin() or exists (select 1 from public.chat_room_members m where m.room_id = chat_room_members.room_id and m.user_id = auth.uid())
+drop policy if exists "Members or Admins view membership" on public.chat_room_members;
+create policy "Members or Admins view membership" on public.chat_room_members for select to authenticated using (
+  auth.uid() = user_id or public.is_admin() or public.is_room_member(chat_room_members.room_id)
 );
-create policy "Members read chat messages" on public.chat_messages for select to authenticated using (
-  public.is_organizer_or_admin() or exists (select 1 from public.chat_room_members m where m.room_id = chat_messages.room_id and m.user_id = auth.uid())
+drop policy if exists "Members or Admins read chat messages" on public.chat_messages;
+create policy "Members or Admins read chat messages" on public.chat_messages for select to authenticated using (
+  public.is_admin() or public.is_room_member(chat_messages.room_id)
 );
-create policy "Members send chat messages" on public.chat_messages for insert to authenticated with check (
-  sender_id = auth.uid() and (
-    public.is_organizer_or_admin() or exists (select 1 from public.chat_room_members m where m.room_id = chat_messages.room_id and m.user_id = auth.uid())
-  )
+drop policy if exists "Members or Admins send chat messages" on public.chat_messages;
+create policy "Members or Admins send chat messages" on public.chat_messages for insert to authenticated with check (
+  sender_id = auth.uid() and (public.is_admin() or public.is_room_member(chat_messages.room_id))
 );
 
-create policy "Site settings public read" on public.site_settings for select using (true);
-create policy "Admins update site settings" on public.site_settings for update to authenticated using (public.is_admin()) with check (public.is_admin());
+-- Site Settings (CMS)
+drop policy if exists "Site settings publicly readable" on public.site_settings;
+create policy "Site settings publicly readable" on public.site_settings for select using (true);
+drop policy if exists "Only Admins update site settings" on public.site_settings;
+create policy "Only Admins update site settings" on public.site_settings for update to authenticated using (public.is_admin()) with check (public.is_admin());
 
-create policy "Authenticated read notifications" on public.notifications for select to authenticated using (true);
-create policy "Admins insert notifications" on public.notifications for insert to authenticated with check (public.is_admin());
+-- Notifications
+drop policy if exists "Anyone signed in reads notifications" on public.notifications;
+create policy "Anyone signed in reads notifications" on public.notifications for select using (true);
+drop policy if exists "Only Admins create notifications" on public.notifications;
+create policy "Only Admins create notifications" on public.notifications for insert to authenticated with check (public.is_admin());
 
-alter publication supabase_realtime add table public.chat_messages;
-alter publication supabase_realtime add table public.site_settings;
+-- =====================================================================
+-- ENABLE SUPABASE REALTIME
+-- =====================================================================
+do $$
+begin
+  alter publication supabase_realtime add table public.chat_messages;
+exception when duplicate_object then null; end $$;
+do $$
+begin
+  alter publication supabase_realtime add table public.notifications;
+exception when duplicate_object then null; end $$;
+do $$
+begin
+  alter publication supabase_realtime add table public.site_settings;
+exception when duplicate_object then null; end $$;
+do $$
+begin
+  alter publication supabase_realtime add table public.events;
+exception when duplicate_object then null; end $$;
+do $$
+begin
+  alter publication supabase_realtime add table public.rsvps;
+exception when duplicate_object then null; end $$;
+do $$
+begin
+  alter publication supabase_realtime add table public.chat_rooms;
+exception when duplicate_object then null; end $$;
+do $$
+begin
+  alter publication supabase_realtime add table public.chat_room_members;
+exception when duplicate_object then null; end $$;
+do $$
+begin
+  alter publication supabase_realtime add table public.partner_inquiries;
+exception when duplicate_object then null; end $$;
 
--- Storage Buckets
-insert into storage.buckets (id, name, public) values ('avatars', 'avatars', true), ('event-photos', 'event-photos', true) on conflict (id) do nothing;
+-- =====================================================================
+-- STORAGE BUCKETS: avatars, event-photos, chat-photos
+-- =====================================================================
+insert into storage.buckets (id, name, public)
+values
+  ('avatars', 'avatars', true),
+  ('event-photos', 'event-photos', true),
+  ('chat-photos', 'chat-photos', true)
+on conflict (id) do nothing;
 
+drop policy if exists "Public read avatars" on storage.objects;
 create policy "Public read avatars" on storage.objects for select using (bucket_id = 'avatars');
+drop policy if exists "Users upload own avatar" on storage.objects;
 create policy "Users upload own avatar" on storage.objects for insert to authenticated with check (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
+drop policy if exists "Users update own avatar" on storage.objects;
 create policy "Users update own avatar" on storage.objects for update to authenticated using (bucket_id = 'avatars' and (storage.foldername(name))[1] = auth.uid()::text);
 
+drop policy if exists "Public read event photos" on storage.objects;
 create policy "Public read event photos" on storage.objects for select using (bucket_id = 'event-photos');
-create policy "Staff upload event photos" on storage.objects for insert to authenticated with check (bucket_id = 'event-photos' and public.is_organizer_or_admin());
-create policy "Staff delete event photos" on storage.objects for delete to authenticated using (bucket_id = 'event-photos' and public.is_organizer_or_admin());
+drop policy if exists "Signed-in upload event photos" on storage.objects;
+create policy "Signed-in upload event photos" on storage.objects for insert to authenticated with check (bucket_id = 'event-photos');
+drop policy if exists "Uploaders or admins delete event photos" on storage.objects;
+create policy "Uploaders or admins delete event photos" on storage.objects for delete to authenticated using (bucket_id = 'event-photos' and (owner = auth.uid() or public.is_admin()));
 
--- After your first Google sign-in, promote yourself to Super Admin:
--- update public.profiles set role = 'admin' where email = 'you@gmail.com';
+drop policy if exists "Public read chat photos" on storage.objects;
+create policy "Public read chat photos" on storage.objects for select using (bucket_id = 'chat-photos');
+drop policy if exists "Members upload chat photos" on storage.objects;
+create policy "Members upload chat photos" on storage.objects for insert to authenticated with check (
+  bucket_id = 'chat-photos' and (public.is_admin() or public.is_room_member(((storage.foldername(name))[1])::uuid))
+);
+
+-- AFTER YOUR FIRST GOOGLE SIGN-IN, PROMOTE YOURSELF TO ADMIN:
+-- update public.profiles set role = 'admin' where email = 'baitajay25@gmail.com';

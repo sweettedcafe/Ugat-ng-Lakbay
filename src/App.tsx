@@ -1,14 +1,6 @@
-import { useCallback, useEffect, useState } from 'react';
-import {
-  Bell,
-  Check,
-  LogIn,
-  MessageCircle,
-  PlusSquare,
-  Shield,
-  User,
-} from 'lucide-react';
-import { AdminConsoleModal } from './components/AdminConsoleModal';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Bell, Check, PlusSquare, Shield } from 'lucide-react';
+import { AdminConsoleModal, AdminTab } from './components/AdminConsoleModal';
 import { AdvocateSection } from './components/AdvocateSection';
 import { AuthModal } from './components/AuthModal';
 import { CommunityChatModal } from './components/CommunityChatModal';
@@ -26,35 +18,53 @@ import { QuickImpactModal } from './components/QuickImpactModal';
 import { RsvpModal } from './components/RsvpModal';
 import { IMPACT_SITES } from './data/seedData';
 import { useAdvocacyStore } from './hooks/useAdvocacyStore';
-import { DriveEvent, RsvpRecord } from './types/advocacy';
+import { BroadcastNotification, DriveEvent, PartnerInquiry, RsvpRecord } from './types/advocacy';
 
 export default function App() {
+  const [liveAlert, setLiveAlert] = useState<BroadcastNotification | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+
+  const handleRealtimeAlert = useCallback((notif: BroadcastNotification) => {
+    setLiveAlert(notif);
+    setToast(`Alert: ${notif.title}`);
+  }, []);
+
+  const handleNewPartnerInquiry = useCallback((inq: PartnerInquiry) => {
+    setToast(`New partnership inquiry from ${inq.organization}`);
+  }, []);
+
   const {
     metrics,
     events,
     logs,
     rsvps,
     siteSettings,
+    partnerInquiries,
+    newInquiriesCount,
     users,
     currentUser,
-    chatRooms,
+    myChatRooms,
     chatMessages,
     notifications,
-    isSupabaseConfigured,
+    unreadNotificationsCount,
     signInWithGoogle,
     signOut,
+    uploadImageToBucket,
     updateCurrentProfile,
     updateUserRole,
     logQuickImpact,
     submitRsvp,
     createEvent,
+    deleteEvent,
     completeEventWithImpact,
     sendChatMessage,
     updateSiteSettings,
     sendBroadcastNotification,
+    markNotificationsRead,
     submitPartnerInquiry,
-    resetDemoData,
-  } = useAdvocacyStore();
+    updatePartnerInquiryStatus,
+    deletePartnerInquiry,
+  } = useAdvocacyStore(handleRealtimeAlert, handleNewPartnerInquiry);
 
   const [quickLogOpen, setQuickLogOpen] = useState(false);
   const [partnerModalOpen, setPartnerModalOpen] = useState(false);
@@ -64,12 +74,11 @@ export default function App() {
   const [chatTargetEventId, setChatTargetEventId] = useState<string | null>(null);
   const [organizerModalOpen, setOrganizerModalOpen] = useState(false);
   const [adminModalOpen, setAdminModalOpen] = useState(false);
+  const [adminInitialTab, setAdminInitialTab] = useState<AdminTab>('cms');
 
   const [selectedEvent, setSelectedEvent] = useState<DriveEvent | null>(null);
   const [viewingBadge, setViewingBadge] = useState<RsvpRecord | null>(null);
   const [rsvpModalOpen, setRsvpModalOpen] = useState(false);
-  const [dismissedNotifId, setDismissedNotifId] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
 
   const notify = useCallback((message: string) => {
     setToast(message);
@@ -77,9 +86,14 @@ export default function App() {
 
   useEffect(() => {
     if (!toast) return;
-    const timer = window.setTimeout(() => setToast(null), 3200);
+    const timer = window.setTimeout(() => setToast(null), 3500);
     return () => window.clearTimeout(timer);
   }, [toast]);
+
+  const joinedEventIds = useMemo(
+    () => new Set(myChatRooms.map((r) => r.eventId)),
+    [myChatRooms]
+  );
 
   const handleOpenNextDriveRsvp = useCallback(() => {
     const nextOpen =
@@ -95,11 +109,28 @@ export default function App() {
     }
   }, [events]);
 
-  const handleSelectEventForRsvp = useCallback((event: DriveEvent) => {
-    setSelectedEvent(event);
-    setViewingBadge(null);
-    setRsvpModalOpen(true);
-  }, []);
+  const handleSelectEventForRsvp = useCallback(
+    (event: DriveEvent) => {
+      if (!currentUser) {
+        setAuthModalOpen(true);
+        notify('Please sign in with Google to RSVP and join the event chat.');
+        return;
+      }
+      setSelectedEvent(event);
+      setViewingBadge(null);
+      setRsvpModalOpen(true);
+    },
+    [currentUser, notify]
+  );
+
+  const handleOpenAddDrive = useCallback(() => {
+    if (!currentUser) {
+      setAuthModalOpen(true);
+      notify('Sign in with Google to add a drive.');
+      return;
+    }
+    setOrganizerModalOpen(true);
+  }, [currentUser, notify]);
 
   const handleViewBadge = useCallback(
     (rsvp: RsvpRecord) => {
@@ -111,125 +142,105 @@ export default function App() {
     [events]
   );
 
-  const handleOpenEventChat = useCallback((eventId: string | null) => {
-    setChatTargetEventId(eventId);
-    setChatModalOpen(true);
-  }, []);
+  const handleOpenEventChat = useCallback(
+    (eventId: string | null) => {
+      if (!currentUser) {
+        setAuthModalOpen(true);
+        return;
+      }
+      setChatTargetEventId(eventId);
+      setChatModalOpen(true);
+    },
+    [currentUser]
+  );
 
-  const handleResetDemo = useCallback(() => {
-    resetDemoData();
-    notify('Sample counts, events, chats, and settings reset.');
-  }, [resetDemoData, notify]);
-
-  const latestNotif = notifications[0];
-  const isStaff =
-    currentUser?.role === 'organizer' || currentUser?.role === 'admin';
+  const activeBanner = liveAlert ?? (unreadNotificationsCount > 0 ? notifications[0] : null);
   const isAdmin = currentUser?.role === 'admin';
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex flex-col">
-      <Navbar onJoinNextDrive={handleOpenNextDriveRsvp} />
+      <Navbar
+        currentUser={currentUser}
+        joinedChatsCount={myChatRooms.length}
+        notifications={notifications}
+        unreadCount={unreadNotificationsCount}
+        onOpenChats={() => handleOpenEventChat(null)}
+        onMarkNotificationsRead={markNotificationsRead}
+        onOpenAuth={() => setAuthModalOpen(true)}
+        onOpenProfile={() => setProfileModalOpen(true)}
+      />
 
       <main className="flex-1">
-        <HeroSection
-          settings={siteSettings}
-          onVolunteerNow={handleOpenNextDriveRsvp}
-        />
-
-        {/* Workspace Toolbar: Account / Role Hub, Community Chat, Organizer & Admin access */}
-        <div className="bg-white border-b border-slate-200/80">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              {currentUser ? (
-                <button
-                  type="button"
-                  onClick={() => setProfileModalOpen(true)}
-                  className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-[#ECFDF3] border border-[#D8F3DC] hover:bg-[#D8F3DC] text-[#1B4332] text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
-                >
-                  <User className="w-4 h-4" />
-                  <span>{currentUser.fullName}</span>
-                  <span className="text-[#0F766E] capitalize font-medium">
-                    · {currentUser.role === 'admin' ? 'Admin' : currentUser.role}
-                  </span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setAuthModalOpen(true)}
-                  className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-[#1B4332] hover:bg-[#122E22] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
-                >
-                  <LogIn className="w-4 h-4" />
-                  <span>Sign In (Volunteer / Host / Admin)</span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => handleOpenEventChat(null)}
-                className="min-h-[40px] px-3.5 py-1.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
-              >
-                <MessageCircle className="w-4 h-4 text-[#0F766E]" />
-                <span>Group Chats ({chatRooms.length})</span>
-              </button>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              {isStaff && (
-                <button
-                  type="button"
-                  onClick={() => setOrganizerModalOpen(true)}
-                  className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-[#0F766E] hover:bg-[#0D5E58] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
-                >
-                  <PlusSquare className="w-4 h-4" />
-                  <span>Manage Drives</span>
-                </button>
-              )}
-
-              {isAdmin && (
-                <button
-                  type="button"
-                  onClick={() => setAdminModalOpen(true)}
-                  className="min-h-[40px] px-3.5 py-1.5 rounded-xl bg-[#1B4332] hover:bg-[#122E22] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
-                >
-                  <Shield className="w-4 h-4 text-[#D8F3DC]" />
-                  <span>Admin CMS</span>
-                </button>
-              )}
-
-              {!isSupabaseConfigured && (
-                <span className="text-[11px] text-slate-400 px-1 hidden lg:inline">
-                  Local preview mode · Add Supabase keys to sync live
-                </span>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Latest broadcast notification banner */}
-        {latestNotif && dismissedNotifId !== latestNotif.id && (
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6">
-            <div className="rounded-2xl bg-[#ECFDF3] border border-[#D8F3DC] px-4 py-3.5 flex items-start justify-between gap-4">
-              <div className="flex items-start gap-3">
-                <Bell className="w-4 h-4 text-[#0F766E] mt-0.5 shrink-0" />
-                <div>
-                  <p className="text-sm font-semibold text-[#1B4332]">
-                    {latestNotif.title}
-                  </p>
-                  <p className="text-xs sm:text-sm text-slate-700 mt-0.5">
-                    {latestNotif.body}
-                  </p>
-                </div>
+        {/* Live Broadcast Alert Banner */}
+        {activeBanner && (
+          <div className="bg-[#0F766E] text-white">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Bell className="w-4 h-4 shrink-0 text-[#D8F3DC]" />
+                <p className="text-xs sm:text-sm truncate">
+                  <strong className="font-semibold">{activeBanner.title}:</strong>{' '}
+                  {activeBanner.body}
+                </p>
               </div>
               <button
                 type="button"
-                onClick={() => setDismissedNotifId(latestNotif.id)}
-                className="text-xs font-medium text-slate-500 hover:text-[#1B4332] shrink-0 cursor-pointer"
+                onClick={() => {
+                  setLiveAlert(null);
+                  markNotificationsRead();
+                }}
+                className="text-xs font-semibold text-[#D8F3DC] hover:text-white shrink-0 cursor-pointer"
               >
                 Dismiss
               </button>
             </div>
           </div>
         )}
+
+        <HeroSection
+          settings={siteSettings}
+          onVolunteerNow={handleOpenNextDriveRsvp}
+        />
+
+        {/* Clean Action Bar: Add Drive (Everyone!) + Admin Console */}
+        <div className="bg-white border-b border-slate-200/80">
+          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs sm:text-sm text-slate-600">
+              {currentUser
+                ? `Welcome, ${currentUser.fullName} · ${isAdmin ? 'Admin' : 'Volunteer / Organizer'}`
+                : 'Sign in with Google to add drives, RSVP, and join real-time group chats.'}
+            </p>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={handleOpenAddDrive}
+                className="min-h-[40px] px-4 py-1.5 rounded-xl bg-[#0F766E] hover:bg-[#0D5E58] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
+              >
+                <PlusSquare className="w-4 h-4" />
+                <span>Add / Manage Drives</span>
+              </button>
+
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAdminInitialTab('cms');
+                    setAdminModalOpen(true);
+                  }}
+                  className="min-h-[40px] px-4 py-1.5 rounded-xl bg-[#1B4332] hover:bg-[#122E22] text-white text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
+                >
+                  <Shield className="w-4 h-4 text-[#D8F3DC]" />
+                  <span>Admin CMS</span>
+                  {newInquiriesCount > 0 && (
+                    <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#D8F3DC] text-[#1B4332] text-[10px] font-bold inline-flex items-center justify-center">
+                      {newInquiriesCount}
+                    </span>
+                  )}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
 
         <ImpactDashboard
           metrics={metrics}
@@ -240,9 +251,13 @@ export default function App() {
         <EventsSection
           events={events}
           rsvps={rsvps}
+          currentUser={currentUser}
+          joinedEventIds={joinedEventIds}
           onSelectEventForRsvp={handleSelectEventForRsvp}
           onViewBadge={handleViewBadge}
           onOpenEventChat={handleOpenEventChat}
+          onDeleteEvent={deleteEvent}
+          onNotify={notify}
         />
 
         <IlocosSurMapSection
@@ -256,6 +271,11 @@ export default function App() {
 
         <AdvocateSection
           settings={siteSettings}
+          isAdmin={isAdmin}
+          onEditAbout={() => {
+            setAdminInitialTab('about');
+            setAdminModalOpen(true);
+          }}
           onPartnerClick={() => setPartnerModalOpen(true)}
         />
       </main>
@@ -263,15 +283,13 @@ export default function App() {
       <Footer
         settings={siteSettings}
         onPartnerClick={() => setPartnerModalOpen(true)}
-        onResetDemo={handleResetDemo}
       />
 
       {/* Modals */}
       <AuthModal
         isOpen={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
-        onSignIn={signInWithGoogle}
-        onNotify={notify}
+        onSignInWithGoogle={signInWithGoogle}
       />
 
       <ProfileModal
@@ -280,6 +298,7 @@ export default function App() {
         rsvps={rsvps}
         onClose={() => setProfileModalOpen(false)}
         onUpdateProfile={updateCurrentProfile}
+        onUploadAvatar={uploadImageToBucket}
         onViewBadge={handleViewBadge}
         onOpenEventChat={handleOpenEventChat}
         onSignOut={async () => {
@@ -293,44 +312,53 @@ export default function App() {
       <CommunityChatModal
         isOpen={chatModalOpen}
         initialEventId={chatTargetEventId}
-        chatRooms={chatRooms}
+        myChatRooms={myChatRooms}
         chatMessages={chatMessages}
         currentUser={currentUser}
         onClose={() => setChatModalOpen(false)}
         onSendMessage={sendChatMessage}
-        onPromptSignIn={() => {
-          setChatModalOpen(false);
-          setAuthModalOpen(true);
-        }}
+        onPromptSignIn={() => setAuthModalOpen(true)}
+        onNotify={notify}
       />
 
       <OrganizerManagerModal
         isOpen={organizerModalOpen}
         events={events}
+        currentUser={currentUser}
         onClose={() => setOrganizerModalOpen(false)}
         onCreateEvent={createEvent}
+        onDeleteEvent={deleteEvent}
         onCompleteEvent={completeEventWithImpact}
+        onUploadImage={uploadImageToBucket}
         onNotify={notify}
       />
 
       <AdminConsoleModal
         isOpen={adminModalOpen}
+        initialTab={adminInitialTab}
         settings={siteSettings}
         users={users}
+        events={events}
         notifications={notifications}
+        partnerInquiries={partnerInquiries}
+        newInquiriesCount={newInquiriesCount}
         currentUser={currentUser}
         onClose={() => setAdminModalOpen(false)}
         onSaveSettings={updateSiteSettings}
+        onUploadImage={uploadImageToBucket}
         onSendBroadcast={sendBroadcastNotification}
         onUpdateUserRole={updateUserRole}
+        onDeleteEvent={deleteEvent}
+        onUpdateInquiryStatus={updatePartnerInquiryStatus}
+        onDeleteInquiry={deletePartnerInquiry}
         onNotify={notify}
       />
 
       <QuickImpactModal
         isOpen={quickLogOpen}
         onClose={() => setQuickLogOpen(false)}
-        onSave={(input) => {
-          const entry = logQuickImpact(input);
+        onSave={async (input) => {
+          const entry = await logQuickImpact(input);
           notify(`Logged impact at ${entry.location}. Totals updated!`);
         }}
       />
@@ -339,6 +367,8 @@ export default function App() {
         isOpen={rsvpModalOpen}
         event={selectedEvent}
         existingBadge={viewingBadge}
+        defaultName={currentUser?.fullName ?? ''}
+        defaultContact={currentUser?.email ?? ''}
         onClose={() => setRsvpModalOpen(false)}
         onSubmitRsvp={submitRsvp}
         onNotify={notify}

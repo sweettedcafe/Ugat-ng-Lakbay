@@ -1,16 +1,15 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  INITIAL_CHAT_MESSAGES,
-  INITIAL_CHAT_ROOMS,
+  ASSETS,
   INITIAL_EVENTS,
   INITIAL_LOGS,
   INITIAL_METRICS,
   INITIAL_NOTIFICATIONS,
   INITIAL_SITE_SETTINGS,
-  INITIAL_USERS,
 } from '../data/seedData';
-import { isSafeHttpUrl, isSupabaseConfigured, supabase } from '../lib/supabase';
+import { isSafeHttpUrl, isSafeImageSrc, isSupabaseConfigured, supabase } from '../lib/supabase';
 import {
+  AdvocatePillar,
   BroadcastNotification,
   ChatMessage,
   ChatRoom,
@@ -19,31 +18,33 @@ import {
   ImpactLogEntry,
   ImpactMetrics,
   PartnerInquiry,
+  PartnerInquiryStatus,
   RsvpRecord,
   SiteSettings,
   UserProfile,
   UserRole,
 } from '../types/advocacy';
 
+const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+
 const STORAGE_KEYS = {
-  metrics: 'ugat_metrics_v2',
-  events: 'ugat_events_v2',
-  logs: 'ugat_logs_v2',
-  rsvps: 'ugat_rsvps_v2',
-  inquiries: 'ugat_inquiries_v2',
-  settings: 'ugat_settings_v2',
-  users: 'ugat_users_v2',
-  currentUserId: 'ugat_current_user_v2',
-  chatRooms: 'ugat_chat_rooms_v2',
-  chatMessages: 'ugat_chat_messages_v2',
-  notifications: 'ugat_notifications_v2',
+  metrics: 'ugat_metrics_v3',
+  events: 'ugat_events_v3',
+  logs: 'ugat_logs_v3',
+  rsvps: 'ugat_rsvps_v3',
+  settings: 'ugat_settings_v3',
+  chatRooms: 'ugat_chat_rooms_v3',
+  chatMessages: 'ugat_chat_messages_v3',
+  notifications: 'ugat_notifications_v3',
+  lastReadNotifAt: 'ugat_last_read_notif_v3',
+  partnerInquiries: 'ugat_partner_inquiries_v3',
 } as const;
 
 function readStorage<T>(key: string, fallback: T): T {
   try {
     const raw = window.localStorage.getItem(key);
-    if (!raw) return fallback;
-    return JSON.parse(raw) as T;
+    return raw ? (JSON.parse(raw) as T) : fallback;
   } catch {
     return fallback;
   }
@@ -53,20 +54,32 @@ function writeStorage<T>(key: string, value: T): void {
   try {
     window.localStorage.setItem(key, JSON.stringify(value));
   } catch {
-    // Ignore storage quota issues in restricted browsing contexts
+    // Ignore storage quota errors
   }
 }
 
+function dbCategoryToUi(cat: string): DriveCategory {
+  return cat === 'coastal_cleanup' ? 'Coastal Cleanup' : 'Tree/Mangrove Planting';
+}
+
+function uiCategoryToDb(cat: DriveCategory): 'coastal_cleanup' | 'tree_mangrove_planting' {
+  return cat === 'Coastal Cleanup' ? 'coastal_cleanup' : 'tree_mangrove_planting';
+}
+
+function formatDateLabel(isoDate: string): string {
+  const parsed = new Date(`${isoDate}T06:00:00`);
+  if (Number.isNaN(parsed.getTime())) return isoDate;
+  return new Intl.DateTimeFormat('en-PH', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  }).format(parsed);
+}
+
 function generateBadgeCode(eventId: string): string {
-  const prefix = eventId.includes('cabugao')
-    ? 'CAB'
-    : eventId.includes('caoayan')
-      ? 'VGN'
-      : eventId.includes('bantay')
-        ? 'BNT'
-        : 'ILS';
+  const suffix = eventId.slice(-4).toUpperCase().replace(/[^A-Z0-9]/g, 'X');
   const rand = Math.floor(1000 + Math.random() * 9000);
-  return `UNL-${prefix}-${rand}`;
+  return `UNL-${suffix}-${rand}`;
 }
 
 export interface QuickImpactInput {
@@ -94,6 +107,51 @@ export interface PartnerInput {
   message: string;
 }
 
+export interface PartnerSubmitResult {
+  inquiry: PartnerInquiry;
+  emailSent: boolean;
+  savedToCloud: boolean;
+}
+
+function generateInquiryId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return `inq-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function normalizePillars(raw: unknown): AdvocatePillar[] {
+  if (!Array.isArray(raw) || raw.length === 0) return INITIAL_SITE_SETTINGS.aboutPillars;
+  const cleaned = raw
+    .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
+    .map((item, idx) => ({
+      number: typeof item.number === 'string' && item.number.trim() ? item.number.trim() : `0${idx + 1}.`,
+      title: typeof item.title === 'string' ? item.title : '',
+      detail: typeof item.detail === 'string' ? item.detail : '',
+    }))
+    .slice(0, 6);
+  return cleaned.length > 0 ? cleaned : INITIAL_SITE_SETTINGS.aboutPillars;
+}
+
+function normalizeGalleryUrls(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((item): item is string => typeof item === 'string' && isSafeImageSrc(item))
+    .slice(0, 6);
+}
+
+function normalizeSettings(raw: Partial<SiteSettings>): SiteSettings {
+  return {
+    ...INITIAL_SITE_SETTINGS,
+    ...raw,
+    advocateImageUrl: isSafeImageSrc(raw.advocateImageUrl)
+      ? raw.advocateImageUrl!
+      : ASSETS.advocatePortrait,
+    advocateGalleryUrls: normalizeGalleryUrls(raw.advocateGalleryUrls),
+    aboutPillars: normalizePillars(raw.aboutPillars),
+  };
+}
+
 export interface CreateEventInput {
   title: string;
   category: DriveCategory;
@@ -111,7 +169,20 @@ export interface CreateEventInput {
   imageUrl?: string;
 }
 
-export function useAdvocacyStore() {
+function validateImageFile(file: File): string | null {
+  if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+    return 'Please choose a JPG, PNG, WebP, or GIF image.';
+  }
+  if (file.size > MAX_IMAGE_BYTES) {
+    return 'Image must be smaller than 4 MB.';
+  }
+  return null;
+}
+
+export function useAdvocacyStore(
+  onRealtimeAlert?: (notif: BroadcastNotification) => void,
+  onNewPartnerInquiry?: (inquiry: PartnerInquiry) => void
+) {
   const [metrics, setMetrics] = useState<ImpactMetrics>(() =>
     readStorage(STORAGE_KEYS.metrics, INITIAL_METRICS)
   );
@@ -124,208 +195,645 @@ export function useAdvocacyStore() {
   const [rsvps, setRsvps] = useState<RsvpRecord[]>(() =>
     readStorage(STORAGE_KEYS.rsvps, [])
   );
-  const [inquiries, setInquiries] = useState<PartnerInquiry[]>(() =>
-    readStorage(STORAGE_KEYS.inquiries, [])
-  );
   const [siteSettings, setSiteSettings] = useState<SiteSettings>(() =>
-    readStorage(STORAGE_KEYS.settings, INITIAL_SITE_SETTINGS)
+    normalizeSettings(readStorage<Partial<SiteSettings>>(STORAGE_KEYS.settings, INITIAL_SITE_SETTINGS))
   );
-  const [users, setUsers] = useState<UserProfile[]>(() =>
-    readStorage(STORAGE_KEYS.users, INITIAL_USERS)
+  const [partnerInquiries, setPartnerInquiries] = useState<PartnerInquiry[]>(() =>
+    readStorage(STORAGE_KEYS.partnerInquiries, [])
   );
-  const [currentUserId, setCurrentUserId] = useState<string | null>(() =>
-    readStorage<string | null>(STORAGE_KEYS.currentUserId, null)
-  );
+  const [users, setUsers] = useState<UserProfile[]>([]);
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
+  const [authLoading, setAuthLoading] = useState<boolean>(isSupabaseConfigured);
   const [chatRooms, setChatRooms] = useState<ChatRoom[]>(() =>
-    readStorage(STORAGE_KEYS.chatRooms, INITIAL_CHAT_ROOMS)
+    readStorage(STORAGE_KEYS.chatRooms, [])
   );
   const [chatMessages, setChatMessages] = useState<ChatMessage[]>(() =>
-    readStorage(STORAGE_KEYS.chatMessages, INITIAL_CHAT_MESSAGES)
+    readStorage(STORAGE_KEYS.chatMessages, [])
   );
   const [notifications, setNotifications] = useState<BroadcastNotification[]>(() =>
     readStorage(STORAGE_KEYS.notifications, INITIAL_NOTIFICATIONS)
   );
+  const [lastReadNotifAt, setLastReadNotifAt] = useState<string>(() =>
+    readStorage(STORAGE_KEYS.lastReadNotifAt, '')
+  );
 
-  // Sync to localStorage
+  const alertCallbackRef = useRef(onRealtimeAlert);
+  alertCallbackRef.current = onRealtimeAlert;
+  const inquiryCallbackRef = useRef(onNewPartnerInquiry);
+  inquiryCallbackRef.current = onNewPartnerInquiry;
+
+  // Persist local cache
   useEffect(() => writeStorage(STORAGE_KEYS.metrics, metrics), [metrics]);
   useEffect(() => writeStorage(STORAGE_KEYS.events, events), [events]);
   useEffect(() => writeStorage(STORAGE_KEYS.logs, logs), [logs]);
   useEffect(() => writeStorage(STORAGE_KEYS.rsvps, rsvps), [rsvps]);
-  useEffect(() => writeStorage(STORAGE_KEYS.inquiries, inquiries), [inquiries]);
   useEffect(() => writeStorage(STORAGE_KEYS.settings, siteSettings), [siteSettings]);
-  useEffect(() => writeStorage(STORAGE_KEYS.users, users), [users]);
-  useEffect(() => writeStorage(STORAGE_KEYS.currentUserId, currentUserId), [currentUserId]);
+  useEffect(() => writeStorage(STORAGE_KEYS.partnerInquiries, partnerInquiries), [partnerInquiries]);
   useEffect(() => writeStorage(STORAGE_KEYS.chatRooms, chatRooms), [chatRooms]);
   useEffect(() => writeStorage(STORAGE_KEYS.chatMessages, chatMessages), [chatMessages]);
   useEffect(() => writeStorage(STORAGE_KEYS.notifications, notifications), [notifications]);
+  useEffect(() => writeStorage(STORAGE_KEYS.lastReadNotifAt, lastReadNotifAt), [lastReadNotifAt]);
 
-  // Live Supabase sync when env vars are supplied by the user
-  useEffect(() => {
+  const mapProfile = (row: Record<string, any>): UserProfile => ({
+    id: row.id,
+    email: row.email ?? '',
+    fullName: row.full_name ?? '',
+    bio: row.bio ?? '',
+    municipality: row.municipality ?? 'Vigan City',
+    barangay: row.barangay ?? '',
+    avatarUrl: row.avatar_url ?? null,
+    role: row.role === 'admin' ? 'admin' : 'volunteer_organizer',
+    totalTrashKg: Number(row.total_trash_kg ?? 0),
+    totalSeedlingsPlanted: Number(row.total_seedlings_planted ?? 0),
+  });
+
+  const loadSupabaseData = useCallback(async (activeUserId: string | null) => {
     const client = supabase;
     if (!isSupabaseConfigured || !client) return;
 
-    client
-      .from('site_settings')
-      .select('*')
-      .eq('id', 1)
-      .maybeSingle()
-      .then(({ data }) => {
-        if (!data) return;
-        setSiteSettings({
-          appName: data.app_name || INITIAL_SITE_SETTINGS.appName,
-          tagline: data.tagline || INITIAL_SITE_SETTINGS.tagline,
-          heroHeadline: data.hero_headline || INITIAL_SITE_SETTINGS.heroHeadline,
-          heroSubtext: data.hero_subtext || INITIAL_SITE_SETTINGS.heroSubtext,
-          aboutMission: data.about_mission || INITIAL_SITE_SETTINGS.aboutMission,
-          advocateName: data.advocate_name || INITIAL_SITE_SETTINGS.advocateName,
-          facebookUrl: isSafeHttpUrl(data.facebook_url) ? data.facebook_url : 'https://facebook.com',
-          instagramUrl: isSafeHttpUrl(data.instagram_url) ? data.instagram_url : 'https://instagram.com',
-          tiktokUrl: isSafeHttpUrl(data.tiktok_url) ? data.tiktok_url : 'https://tiktok.com',
-          contactEmail: data.contact_email || INITIAL_SITE_SETTINGS.contactEmail,
-          footerText: data.footer_text || INITIAL_SITE_SETTINGS.footerText,
-        });
-      });
+    const [settingsRes, eventsRes, rsvpsRes, logsRes, notifsRes] = await Promise.all([
+      client.from('site_settings').select('*').eq('id', 1).maybeSingle(),
+      client.from('events').select('*').order('event_date', { ascending: true }),
+      client.from('rsvps').select('*').order('created_at', { ascending: false }),
+      client.from('impact_logs').select('*').order('created_at', { ascending: false }).limit(20),
+      client.from('notifications').select('*').order('created_at', { ascending: false }).limit(30),
+    ]);
 
-    const settingsChannel = client
-      .channel('public:site_settings')
+    if (settingsRes.data) {
+      const d = settingsRes.data;
+      setSiteSettings({
+        appName: d.app_name || INITIAL_SITE_SETTINGS.appName,
+        tagline: d.tagline || INITIAL_SITE_SETTINGS.tagline,
+        heroHeadline: d.hero_headline || INITIAL_SITE_SETTINGS.heroHeadline,
+        heroSubtext: d.hero_subtext || INITIAL_SITE_SETTINGS.heroSubtext,
+        aboutEyebrow: d.about_eyebrow || INITIAL_SITE_SETTINGS.aboutEyebrow,
+        aboutTitle: d.about_title || INITIAL_SITE_SETTINGS.aboutTitle,
+        aboutMission: d.about_mission || INITIAL_SITE_SETTINGS.aboutMission,
+        aboutStory: d.about_story || INITIAL_SITE_SETTINGS.aboutStory,
+        advocateName: d.advocate_name || INITIAL_SITE_SETTINGS.advocateName,
+        advocateRole: d.advocate_role ?? INITIAL_SITE_SETTINGS.advocateRole,
+        advocateImageUrl: isSafeImageSrc(d.advocate_image_url)
+          ? d.advocate_image_url
+          : INITIAL_SITE_SETTINGS.advocateImageUrl,
+        advocateGalleryUrls: normalizeGalleryUrls(d.advocate_gallery_urls),
+        aboutPillars: normalizePillars(d.about_pillars),
+        facebookUrl: isSafeHttpUrl(d.facebook_url) ? d.facebook_url : 'https://facebook.com',
+        instagramUrl: isSafeHttpUrl(d.instagram_url) ? d.instagram_url : 'https://instagram.com',
+        tiktokUrl: isSafeHttpUrl(d.tiktok_url) ? d.tiktok_url : 'https://tiktok.com',
+        contactEmail: d.contact_email || INITIAL_SITE_SETTINGS.contactEmail,
+        footerText: d.footer_text || INITIAL_SITE_SETTINGS.footerText,
+      });
+    }
+
+    const rsvpRows = rsvpsRes.data ?? [];
+    const mappedEvents: DriveEvent[] = (eventsRes.data ?? []).map((e: Record<string, any>) => {
+      const spotsTaken = rsvpRows
+        .filter((r: Record<string, any>) => r.event_id === e.id && r.status !== 'cancelled')
+        .reduce((sum: number, r: Record<string, any>) => sum + Number(r.group_size || 1), 0);
+
+      return {
+        id: e.id,
+        title: e.title,
+        category: dbCategoryToUi(e.category),
+        isoDate: e.event_date,
+        dateLabel: formatDateLabel(e.event_date),
+        timeLabel: e.end_time || '6:00 AM – 9:30 AM',
+        location: e.location_name,
+        municipality: e.municipality,
+        latitude: Number(e.latitude),
+        longitude: Number(e.longitude),
+        totalSpots: Number(e.max_volunteers),
+        spotsTaken,
+        imageUrl:
+          e.after_image_url ||
+          e.cover_image_url ||
+          (e.category === 'coastal_cleanup'
+            ? '/src/assets/images/vigan_coastal_clean_1797655222247.jpg'
+            : '/src/assets/images/cabugao_mangrove_site_1797655221338.jpg'),
+        description: e.description || '',
+        assemblyPoint: e.assembly_point || e.location_name,
+        bringItems: e.bring_items || 'Reusable water bottle, sun hat, and sturdy footwear',
+        createdBy: e.created_by,
+        isCompleted: Boolean(e.is_completed),
+        trashCollectedKg: Number(e.trash_collected_kg ?? 0),
+        seedlingsPlanted: Number(e.seedlings_planted ?? 0),
+        beforeImageUrl: e.before_image_url ?? undefined,
+        afterImageUrl: e.after_image_url ?? undefined,
+      };
+    });
+    if (eventsRes.data) setEvents(mappedEvents);
+
+    if (rsvpsRes.data) {
+      setRsvps(
+        rsvpsRes.data.map((r: Record<string, any>) => {
+          const evt = mappedEvents.find((e) => e.id === r.event_id);
+          return {
+            id: r.id,
+            badgeCode: r.badge_code,
+            eventId: r.event_id,
+            eventTitle: evt?.title ?? 'Ugat ng Lakbay Drive',
+            eventDate: evt?.dateLabel ?? '',
+            eventLocation: evt ? `${evt.location}, ${evt.municipality}` : 'Ilocos Sur',
+            eventCategory: evt?.category ?? 'Coastal Cleanup',
+            userId: r.user_id,
+            fullName: r.full_name || 'Eco-Volunteer',
+            contact: r.contact || '',
+            barangay: r.barangay || '',
+            groupSize: Number(r.group_size || 1),
+            createdAt: r.created_at,
+          };
+        })
+      );
+    }
+
+    if (logsRes.data) {
+      const mappedLogs: ImpactLogEntry[] = logsRes.data.map((l: Record<string, any>) => ({
+        id: l.id,
+        timestamp: l.created_at,
+        location: l.location,
+        trashKgAdded: Number(l.trash_kg_added || 0),
+        seedlingsAdded: Number(l.seedlings_added || 0),
+        volunteersAdded: Number(l.volunteers_added || 0),
+        driveCompleted: Boolean(l.drive_completed),
+        note: l.note || '',
+      }));
+      setLogs(mappedLogs);
+
+      if (mappedLogs.length > 0 || mappedEvents.length > 0) {
+        const trashSum = mappedLogs.reduce((s, l) => s + l.trashKgAdded, 0);
+        const seedSum = mappedLogs.reduce((s, l) => s + l.seedlingsAdded, 0);
+        const volSum = rsvpRows.reduce((s: number, r: Record<string, any>) => s + Number(r.group_size || 1), 0);
+        const drivesSum = mappedEvents.filter((e) => e.isCompleted).length;
+        setMetrics({
+          trashKg: trashSum,
+          seedlingsPlanted: seedSum,
+          activeVolunteers: volSum,
+          drivesCompleted: drivesSum,
+          lastUpdated: new Date().toISOString(),
+        });
+      }
+    }
+
+    if (notifsRes.data) {
+      setNotifications(
+        notifsRes.data.map((n: Record<string, any>) => ({
+          id: n.id,
+          title: n.title,
+          body: n.body,
+          sentByName: n.sent_by_name || 'Admin',
+          recipientCount: Number(n.recipient_count || 0),
+          createdAt: n.created_at,
+        }))
+      );
+    }
+
+    // Load auth-protected chat rooms, messages, profiles, and (for admins) partner inquiries
+    if (activeUserId) {
+      const [roomsRes, membersRes, msgsRes, profilesRes, inquiriesRes] = await Promise.all([
+        client.from('chat_rooms').select('*').order('created_at', { ascending: false }),
+        client.from('chat_room_members').select('*'),
+        client.from('chat_messages').select('*').order('created_at', { ascending: true }).limit(400),
+        client.from('profiles').select('*').order('full_name', { ascending: true }),
+        client.from('partner_inquiries').select('*').order('created_at', { ascending: false }).limit(100),
+      ]);
+
+      if (profilesRes.data) {
+        setUsers(profilesRes.data.map(mapProfile));
+        const mine = profilesRes.data.find((p: Record<string, any>) => p.id === activeUserId);
+        if (mine) setCurrentUser(mapProfile(mine));
+      }
+
+      if (inquiriesRes.data && !inquiriesRes.error) {
+        setPartnerInquiries(
+          inquiriesRes.data.map((row: Record<string, any>) => ({
+            id: row.id,
+            organization: row.organization || '',
+            contactName: row.contact_name || '',
+            contactInfo: row.contact_info || '',
+            partnerType: (row.partner_type || 'Barangay Council') as PartnerInquiry['partnerType'],
+            message: row.message || '',
+            status:
+              row.status === 'reviewed' || row.status === 'contacted'
+                ? row.status
+                : 'new',
+            emailNotificationSent: Boolean(row.email_notification_sent),
+            notifiedEmails: Array.isArray(row.notified_emails) ? row.notified_emails : [],
+            createdAt: row.created_at,
+          }))
+        );
+      }
+
+      if (roomsRes.data) {
+        const members = membersRes.data ?? [];
+        setChatRooms(
+          roomsRes.data.map((rm: Record<string, any>) => ({
+            id: rm.id,
+            eventId: rm.event_id,
+            name: rm.name,
+            memberIds: members
+              .filter((m: Record<string, any>) => m.room_id === rm.id)
+              .map((m: Record<string, any>) => m.user_id),
+            createdAt: rm.created_at,
+          }))
+        );
+      }
+
+      if (msgsRes.data) {
+        setChatMessages(
+          msgsRes.data.map((m: Record<string, any>) => ({
+            id: m.id,
+            roomId: m.room_id,
+            senderId: m.sender_id,
+            senderName: m.sender_name || 'Eco-Volunteer',
+            senderRole: m.sender_role === 'admin' ? 'admin' : 'volunteer_organizer',
+            body: m.body || '',
+            imageUrl: m.image_url ?? null,
+            createdAt: m.created_at,
+          }))
+        );
+      }
+    } else {
+      setChatRooms([]);
+      setChatMessages([]);
+      setUsers([]);
+      setPartnerInquiries([]);
+    }
+  }, []);
+
+  // Auth & Realtime Subscriptions
+  useEffect(() => {
+    const client = supabase;
+    if (!isSupabaseConfigured || !client) {
+      setAuthLoading(false);
+      return;
+    }
+
+    let mounted = true;
+
+    const init = async () => {
+      const { data: { session } } = await client.auth.getSession();
+      if (!mounted) return;
+      const uid = session?.user?.id ?? null;
+      if (uid) {
+        const { data: prof } = await client.from('profiles').select('*').eq('id', uid).maybeSingle();
+        if (mounted && prof) setCurrentUser(mapProfile(prof));
+      }
+      await loadSupabaseData(uid);
+      if (mounted) setAuthLoading(false);
+    };
+    init();
+
+    const { data: authSub } = client.auth.onAuthStateChange(async (_event, session) => {
+      const uid = session?.user?.id ?? null;
+      if (!uid) {
+        setCurrentUser(null);
+      } else {
+        const { data: prof } = await client.from('profiles').select('*').eq('id', uid).maybeSingle();
+        if (prof) setCurrentUser(mapProfile(prof));
+      }
+      await loadSupabaseData(uid);
+    });
+
+    // Realtime channels
+    const rtChannel = client
+      .channel('ugat-live-sync')
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'chat_messages' },
+        (payload) => {
+          const m = payload.new as Record<string, any>;
+          const incoming: ChatMessage = {
+            id: m.id,
+            roomId: m.room_id,
+            senderId: m.sender_id,
+            senderName: m.sender_name || 'Eco-Volunteer',
+            senderRole: m.sender_role === 'admin' ? 'admin' : 'volunteer_organizer',
+            body: m.body || '',
+            imageUrl: m.image_url ?? null,
+            createdAt: m.created_at,
+          };
+          setChatMessages((prev) =>
+            prev.some((x) => x.id === incoming.id) ? prev : [...prev, incoming]
+          );
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'notifications' },
+        (payload) => {
+          const n = payload.new as Record<string, any>;
+          const incoming: BroadcastNotification = {
+            id: n.id,
+            title: n.title,
+            body: n.body,
+            sentByName: n.sent_by_name || 'Admin',
+            recipientCount: Number(n.recipient_count || 0),
+            createdAt: n.created_at,
+          };
+          setNotifications((prev) =>
+            prev.some((x) => x.id === incoming.id) ? prev : [incoming, ...prev]
+          );
+          alertCallbackRef.current?.(incoming);
+        }
+      )
       .on(
         'postgres_changes',
         { event: 'UPDATE', schema: 'public', table: 'site_settings' },
         (payload) => {
-          const d = payload.new as Record<string, string>;
+          const d = payload.new as Record<string, any>;
           setSiteSettings((prev) => ({
             ...prev,
             heroHeadline: d.hero_headline ?? prev.heroHeadline,
             heroSubtext: d.hero_subtext ?? prev.heroSubtext,
+            aboutEyebrow: d.about_eyebrow ?? prev.aboutEyebrow,
+            aboutTitle: d.about_title ?? prev.aboutTitle,
             aboutMission: d.about_mission ?? prev.aboutMission,
+            aboutStory: d.about_story ?? prev.aboutStory,
             advocateName: d.advocate_name ?? prev.advocateName,
+            advocateRole: d.advocate_role ?? prev.advocateRole,
+            advocateImageUrl: isSafeImageSrc(d.advocate_image_url)
+              ? d.advocate_image_url
+              : prev.advocateImageUrl,
+            advocateGalleryUrls: Array.isArray(d.advocate_gallery_urls)
+              ? normalizeGalleryUrls(d.advocate_gallery_urls)
+              : prev.advocateGalleryUrls,
+            aboutPillars: Array.isArray(d.about_pillars)
+              ? normalizePillars(d.about_pillars)
+              : prev.aboutPillars,
             facebookUrl: d.facebook_url && isSafeHttpUrl(d.facebook_url) ? d.facebook_url : prev.facebookUrl,
             instagramUrl: d.instagram_url && isSafeHttpUrl(d.instagram_url) ? d.instagram_url : prev.instagramUrl,
+            tiktokUrl: d.tiktok_url && isSafeHttpUrl(d.tiktok_url) ? d.tiktok_url : prev.tiktokUrl,
             contactEmail: d.contact_email ?? prev.contactEmail,
             footerText: d.footer_text ?? prev.footerText,
           }));
         }
       )
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'partner_inquiries' },
+        (payload) => {
+          const row = payload.new as Record<string, any>;
+          const incoming: PartnerInquiry = {
+            id: row.id,
+            organization: row.organization || '',
+            contactName: row.contact_name || '',
+            contactInfo: row.contact_info || '',
+            partnerType: (row.partner_type || 'Barangay Council') as PartnerInquiry['partnerType'],
+            message: row.message || '',
+            status:
+              row.status === 'reviewed' || row.status === 'contacted'
+                ? row.status
+                : 'new',
+            emailNotificationSent: Boolean(row.email_notification_sent),
+            notifiedEmails: Array.isArray(row.notified_emails) ? row.notified_emails : [],
+            createdAt: row.created_at,
+          };
+          setPartnerInquiries((prev) =>
+            prev.some((x) => x.id === incoming.id) ? prev : [incoming, ...prev]
+          );
+          inquiryCallbackRef.current?.(incoming);
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'events' },
+        () => {
+          client.auth.getSession().then(({ data }) => {
+            loadSupabaseData(data.session?.user?.id ?? null);
+          });
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'chat_rooms' },
+        () => {
+          client.auth.getSession().then(({ data }) => {
+            loadSupabaseData(data.session?.user?.id ?? null);
+          });
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'chat_room_members' },
+        () => {
+          client.auth.getSession().then(({ data }) => {
+            loadSupabaseData(data.session?.user?.id ?? null);
+          });
+        }
+      )
       .subscribe();
 
     return () => {
-      client.removeChannel(settingsChannel);
+      mounted = false;
+      authSub.subscription.unsubscribe();
+      client.removeChannel(rtChannel);
     };
+  }, [loadSupabaseData]);
+
+  // STRICT CHAT FILTER: User ONLY sees chat rooms for drives they joined (RSVPed to or created), unless Admin!
+  const myChatRooms = useMemo(() => {
+    if (!currentUser) return [];
+    if (currentUser.role === 'admin') return chatRooms;
+
+    const joinedEventIds = new Set<string>([
+      ...rsvps.filter((r) => r.userId === currentUser.id).map((r) => r.eventId),
+      ...events.filter((e) => e.createdBy === currentUser.id).map((e) => e.id),
+    ]);
+
+    return chatRooms.filter(
+      (room) =>
+        room.memberIds.includes(currentUser.id) || joinedEventIds.has(room.eventId)
+    );
+  }, [currentUser, chatRooms, rsvps, events]);
+
+  const unreadNotificationsCount = useMemo(() => {
+    if (!lastReadNotifAt) return notifications.length;
+    const cutoff = new Date(lastReadNotifAt).getTime();
+    return notifications.filter((n) => new Date(n.createdAt).getTime() > cutoff).length;
+  }, [notifications, lastReadNotifAt]);
+
+  const markNotificationsRead = useCallback(() => {
+    setLastReadNotifAt(new Date().toISOString());
   }, []);
 
-  const currentUser = currentUserId
-    ? users.find((u) => u.id === currentUserId) ?? null
-    : null;
-
-  // Auth actions
-  const signInWithGoogle = useCallback(
-    async (previewRole?: UserRole, previewEmail?: string, previewName?: string) => {
-      if (isSupabaseConfigured && supabase && !previewRole) {
-        const { error } = await supabase.auth.signInWithOAuth({
-          provider: 'google',
-          options: { redirectTo: window.location.origin },
-        });
-        if (error) throw error;
-        return null;
-      }
-
-      // Instant local preview account switcher / sign-in
-      if (previewRole) {
-        const existing = users.find((u) => u.role === previewRole);
-        if (existing) {
-          setCurrentUserId(existing.id);
-          return existing;
-        }
-      }
-
-      const email = (previewEmail || 'volunteer@gmail.com').trim().toLowerCase();
-      const existingByEmail = users.find((u) => u.email.toLowerCase() === email);
-      if (existingByEmail) {
-        setCurrentUserId(existingByEmail.id);
-        return existingByEmail;
-      }
-
-      const newUser: UserProfile = {
-        id: `user-${Date.now()}`,
-        email,
-        fullName: (previewName || email.split('@')[0]).trim(),
-        bio: 'Eco-volunteer joining drives across Ilocos Sur.',
-        municipality: 'Vigan City',
-        barangay: '',
-        avatarUrl: null,
-        role: 'volunteer', // Always defaults to volunteer
-        totalTrashKg: 0,
-        totalSeedlingsPlanted: 0,
-      };
-      setUsers((prev) => [...prev, newUser]);
-      setCurrentUserId(newUser.id);
-      return newUser;
-    },
-    [users]
-  );
+  // REAL Google Sign-In / Sign-Up (no sample accounts!)
+  const signInWithGoogle = useCallback(async () => {
+    if (!isSupabaseConfigured || !supabase) {
+      throw new Error(
+        'Supabase keys are not configured yet. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to Secrets and enable Google OAuth in Supabase.'
+      );
+    }
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: { redirectTo: window.location.origin },
+    });
+    if (error) throw error;
+  }, []);
 
   const signOut = useCallback(async () => {
     if (isSupabaseConfigured && supabase) {
       await supabase.auth.signOut();
     }
-    setCurrentUserId(null);
+    setCurrentUser(null);
   }, []);
 
-  const updateCurrentProfile = useCallback(
-    (patch: Partial<Pick<UserProfile, 'fullName' | 'bio' | 'municipality' | 'barangay' | 'avatarUrl'>>) => {
-      if (!currentUserId) return;
-      setUsers((prev) =>
-        prev.map((u) => (u.id === currentUserId ? { ...u, ...patch } : u))
-      );
+  const uploadImageToBucket = useCallback(
+    async (bucket: 'avatars' | 'event-photos' | 'chat-photos', folder: string, file: File): Promise<string> => {
+      const validationError = validateImageFile(file);
+      if (validationError) throw new Error(validationError);
+
+      if (isSupabaseConfigured && supabase) {
+        const ext = (file.name.split('.').pop() || 'jpg').replace(/[^a-z0-9]/gi, '').toLowerCase();
+        const filePath = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.${ext}`;
+        const { error } = await supabase.storage.from(bucket).upload(filePath, file, {
+          cacheControl: '3600',
+          upsert: false,
+        });
+        if (error) throw error;
+        const { data } = supabase.storage.from(bucket).getPublicUrl(filePath);
+        return data.publicUrl;
+      }
+
+      // Fallback local DataURL preview when Supabase Storage isn't configured yet
+      return new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () =>
+          typeof reader.result === 'string'
+            ? resolve(reader.result)
+            : reject(new Error('Could not read image.'));
+        reader.onerror = () => reject(new Error('Could not read image.'));
+        reader.readAsDataURL(file);
+      });
     },
-    [currentUserId]
+    []
+  );
+
+  const updateCurrentProfile = useCallback(
+    async (
+      patch: Partial<Pick<UserProfile, 'fullName' | 'bio' | 'municipality' | 'barangay' | 'avatarUrl'>>
+    ) => {
+      if (!currentUser) return;
+      setCurrentUser((prev) => (prev ? { ...prev, ...patch } : prev));
+      setUsers((prev) =>
+        prev.map((u) => (u.id === currentUser.id ? { ...u, ...patch } : u))
+      );
+
+      if (isSupabaseConfigured && supabase) {
+        await supabase
+          .from('profiles')
+          .update({
+            full_name: patch.fullName,
+            bio: patch.bio,
+            municipality: patch.municipality,
+            barangay: patch.barangay,
+            avatar_url: patch.avatarUrl,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', currentUser.id);
+      }
+    },
+    [currentUser]
   );
 
   const updateUserRole = useCallback(
-    (userId: string, nextRole: UserRole) => {
+    async (userId: string, nextRole: UserRole) => {
       if (currentUser?.role !== 'admin') return false;
       setUsers((prev) =>
         prev.map((u) => (u.id === userId ? { ...u, role: nextRole } : u))
       );
       if (isSupabaseConfigured && supabase) {
-        supabase.from('profiles').update({ role: nextRole }).eq('id', userId).then();
+        const { error } = await supabase.from('profiles').update({ role: nextRole }).eq('id', userId);
+        if (error) return false;
       }
       return true;
     },
     [currentUser?.role]
   );
 
-  const logQuickImpact = useCallback((input: QuickImpactInput) => {
-    const entry: ImpactLogEntry = {
-      id: `log-${Date.now()}`,
-      timestamp: new Date().toISOString(),
-      location: input.location.trim() || 'Ilocos Sur Field Drive',
-      trashKgAdded: Math.max(0, input.trashKgAdded),
-      seedlingsAdded: Math.max(0, input.seedlingsAdded),
-      volunteersAdded: Math.max(0, input.volunteersAdded),
-      driveCompleted: input.driveCompleted,
-      note: input.note.trim() || 'Live impact tally logged on site.',
-    };
+  const logQuickImpact = useCallback(
+    async (input: QuickImpactInput) => {
+      const entry: ImpactLogEntry = {
+        id: `log-${Date.now()}`,
+        timestamp: new Date().toISOString(),
+        location: input.location.trim() || 'Ilocos Sur Field Drive',
+        trashKgAdded: Math.max(0, input.trashKgAdded),
+        seedlingsAdded: Math.max(0, input.seedlingsAdded),
+        volunteersAdded: Math.max(0, input.volunteersAdded),
+        driveCompleted: input.driveCompleted,
+        note: input.note.trim() || 'Live impact tally logged on site.',
+      };
 
-    setMetrics((prev) => ({
-      trashKg: prev.trashKg + entry.trashKgAdded,
-      seedlingsPlanted: prev.seedlingsPlanted + entry.seedlingsAdded,
-      activeVolunteers: prev.activeVolunteers + entry.volunteersAdded,
-      drivesCompleted: prev.drivesCompleted + (entry.driveCompleted ? 1 : 0),
-      lastUpdated: entry.timestamp,
-    }));
+      setMetrics((prev) => ({
+        trashKg: prev.trashKg + entry.trashKgAdded,
+        seedlingsPlanted: prev.seedlingsPlanted + entry.seedlingsAdded,
+        activeVolunteers: prev.activeVolunteers + entry.volunteersAdded,
+        drivesCompleted: prev.drivesCompleted + (entry.driveCompleted ? 1 : 0),
+        lastUpdated: entry.timestamp,
+      }));
+      setLogs((prev) => [entry, ...prev].slice(0, 20));
 
-    setLogs((prev) => [entry, ...prev].slice(0, 20));
-    return entry;
-  }, []);
+      if (isSupabaseConfigured && supabase && currentUser) {
+        await supabase.from('impact_logs').insert({
+          location: entry.location,
+          trash_kg_added: entry.trashKgAdded,
+          seedlings_added: entry.seedlingsAdded,
+          volunteers_added: entry.volunteersAdded,
+          drive_completed: entry.driveCompleted,
+          note: entry.note,
+          logged_by: currentUser.id,
+        });
+      }
+      return entry;
+    },
+    [currentUser]
+  );
 
   const submitRsvp = useCallback(
-    (input: RsvpInput): RsvpRecord | null => {
+    async (input: RsvpInput): Promise<RsvpRecord | null> => {
       const targetEvent = events.find((e) => e.id === input.eventId);
       if (!targetEvent) return null;
 
       const spotsLeft = Math.max(0, targetEvent.totalSpots - targetEvent.spotsTaken);
       const seatsBooked = Math.min(Math.max(1, input.groupSize), Math.max(1, spotsLeft));
+
+      if (isSupabaseConfigured && supabase && currentUser) {
+        const { data, error } = await supabase
+          .from('rsvps')
+          .upsert(
+            {
+              event_id: targetEvent.id,
+              user_id: currentUser.id,
+              full_name: input.fullName.trim(),
+              contact: input.contact.trim(),
+              barangay: input.barangay.trim(),
+              group_size: seatsBooked,
+              status: 'confirmed',
+            },
+            { onConflict: 'event_id,user_id' }
+          )
+          .select('*')
+          .single();
+
+        if (error || !data) throw error ?? new Error('Unable to save RSVP.');
+
+        const record: RsvpRecord = {
+          id: data.id,
+          badgeCode: data.badge_code,
+          eventId: targetEvent.id,
+          eventTitle: targetEvent.title,
+          eventDate: targetEvent.dateLabel,
+          eventLocation: `${targetEvent.location}, ${targetEvent.municipality}`,
+          eventCategory: targetEvent.category,
+          userId: currentUser.id,
+          fullName: data.full_name,
+          contact: data.contact,
+          barangay: data.barangay,
+          groupSize: Number(data.group_size || seatsBooked),
+          createdAt: data.created_at,
+        };
+        await loadSupabaseData(currentUser.id);
+        return record;
+      }
 
       const record: RsvpRecord = {
         id: `rsvp-${Date.now()}`,
@@ -335,7 +843,7 @@ export function useAdvocacyStore() {
         eventDate: targetEvent.dateLabel,
         eventLocation: `${targetEvent.location}, ${targetEvent.municipality}`,
         eventCategory: targetEvent.category,
-        userId: currentUserId ?? undefined,
+        userId: currentUser?.id,
         fullName: input.fullName.trim(),
         contact: input.contact.trim(),
         barangay: input.barangay.trim(),
@@ -350,48 +858,94 @@ export function useAdvocacyStore() {
             : evt
         )
       );
-
       setMetrics((prev) => ({
         ...prev,
         activeVolunteers: prev.activeVolunteers + seatsBooked,
         lastUpdated: record.createdAt,
       }));
-
-      // Auto-add RSVPing user to the drive's Community Group Chat room
-      setChatRooms((prev) => {
-        const exists = prev.some((room) => room.eventId === targetEvent.id);
-        const memberToAdd = currentUserId ?? `guest-${record.id}`;
-        if (!exists) {
-          return [
-            ...prev,
-            {
-              id: `room-${targetEvent.id}`,
-              eventId: targetEvent.id,
-              name: `${targetEvent.title} — Community Chat`,
-              memberIds: [memberToAdd],
-              createdAt: record.createdAt,
-            },
-          ];
-        }
-        return prev.map((room) =>
-          room.eventId === targetEvent.id && !room.memberIds.includes(memberToAdd)
-            ? { ...room, memberIds: [...room.memberIds, memberToAdd] }
-            : room
-        );
-      });
-
       setRsvps((prev) => [record, ...prev]);
+
+      if (currentUser) {
+        setChatRooms((prev) => {
+          const exists = prev.some((room) => room.eventId === targetEvent.id);
+          if (!exists) {
+            return [
+              {
+                id: `room-${targetEvent.id}`,
+                eventId: targetEvent.id,
+                name: `${targetEvent.title} — Group Chat`,
+                memberIds: [currentUser.id],
+                createdAt: record.createdAt,
+              },
+              ...prev,
+            ];
+          }
+          return prev.map((room) =>
+            room.eventId === targetEvent.id && !room.memberIds.includes(currentUser.id)
+              ? { ...room, memberIds: [...room.memberIds, currentUser.id] }
+              : room
+          );
+        });
+      }
+
       return record;
     },
-    [events, currentUserId]
+    [events, currentUser, loadSupabaseData]
   );
 
-  // Organizer / Admin: Create drive -> auto-create dedicated community chat room
+  // ANY signed-in Volunteer/Organizer or Admin can create a drive
   const createEvent = useCallback(
-    (input: CreateEventInput): DriveEvent | null => {
-      if (!currentUser || !['organizer', 'admin'].includes(currentUser.role)) {
-        return null;
+    async (input: CreateEventInput): Promise<DriveEvent | null> => {
+      if (!currentUser) return null;
+
+      if (isSupabaseConfigured && supabase) {
+        const { data, error } = await supabase
+          .from('events')
+          .insert({
+            title: input.title.trim(),
+            category: uiCategoryToDb(input.category),
+            event_date: input.isoDate,
+            end_time: input.timeLabel.trim() || '6:00 AM – 9:30 AM',
+            location_name: input.location.trim(),
+            municipality: input.municipality.trim(),
+            assembly_point: input.assemblyPoint.trim() || input.location.trim(),
+            bring_items: input.bringItems.trim() || 'Reusable water bottle, sun hat, and sturdy footwear',
+            latitude: input.latitude,
+            longitude: input.longitude,
+            max_volunteers: Math.max(5, input.totalSpots),
+            description: input.description.trim(),
+            created_by: currentUser.id,
+          })
+          .select('*')
+          .single();
+
+        if (error || !data) throw error ?? new Error('Unable to create drive.');
+        await loadSupabaseData(currentUser.id);
+        return {
+          id: data.id,
+          title: data.title,
+          category: dbCategoryToUi(data.category),
+          dateLabel: formatDateLabel(data.event_date),
+          isoDate: data.event_date,
+          timeLabel: data.end_time,
+          location: data.location_name,
+          municipality: data.municipality,
+          latitude: Number(data.latitude),
+          longitude: Number(data.longitude),
+          totalSpots: Number(data.max_volunteers),
+          spotsTaken: 0,
+          imageUrl:
+            data.cover_image_url ||
+            (data.category === 'coastal_cleanup'
+              ? '/src/assets/images/vigan_coastal_clean_1797655222247.jpg'
+              : '/src/assets/images/cabugao_mangrove_site_1797655221338.jpg'),
+          description: data.description,
+          assemblyPoint: data.assembly_point,
+          bringItems: data.bring_items,
+          createdBy: data.created_by,
+        };
       }
+
       const id = `evt-${Date.now()}`;
       const newEvent: DriveEvent = {
         id,
@@ -399,7 +953,7 @@ export function useAdvocacyStore() {
         category: input.category,
         dateLabel: input.dateLabel,
         isoDate: input.isoDate,
-        timeLabel: input.timeLabel.trim() || '6:00 AM – 9:00 AM',
+        timeLabel: input.timeLabel.trim() || '6:00 AM – 9:30 AM',
         location: input.location.trim(),
         municipality: input.municipality.trim(),
         latitude: input.latitude,
@@ -414,44 +968,56 @@ export function useAdvocacyStore() {
         description: input.description.trim(),
         assemblyPoint: input.assemblyPoint.trim() || input.location.trim(),
         bringItems: input.bringItems.trim() || 'Reusable water bottle, sun hat, and sturdy footwear',
+        createdBy: currentUser.id,
         isCompleted: false,
         trashCollectedKg: 0,
         seedlingsPlanted: 0,
       };
-
       setEvents((prev) => [newEvent, ...prev]);
 
-      // AUTO-CHAT ROOM CREATION matching Postgres trigger
-      const newRoom: ChatRoom = {
-        id: `room-${id}`,
-        eventId: id,
-        name: `${newEvent.title} — Community Chat`,
-        memberIds: [currentUser.id],
-        createdAt: new Date().toISOString(),
-      };
-      setChatRooms((prev) => [newRoom, ...prev]);
-
-      setChatMessages((prev) => [
-        ...prev,
+      setChatRooms((prev) => [
         {
-          id: `msg-${Date.now()}`,
-          roomId: newRoom.id,
-          senderId: currentUser.id,
-          senderName: currentUser.fullName,
-          senderRole: currentUser.role,
-          body: `Welcome to the ${newEvent.title} chat! Use this space to coordinate carpools and ask questions.`,
+          id: `room-${id}`,
+          eventId: id,
+          name: `${newEvent.title} — Group Chat`,
+          memberIds: [currentUser.id],
           createdAt: new Date().toISOString(),
         },
+        ...prev,
       ]);
-
       return newEvent;
     },
-    [currentUser]
+    [currentUser, loadSupabaseData]
   );
 
-  // Organizer / Admin: Attach Before/After photos & log final completion numbers
+  // Creator/Organizer or Admin can delete a drive
+  const deleteEvent = useCallback(
+    async (eventId: string): Promise<boolean> => {
+      if (!currentUser) return false;
+      const target = events.find((e) => e.id === eventId);
+      if (!target) return false;
+
+      const canDelete =
+        currentUser.role === 'admin' || target.createdBy === currentUser.id;
+      if (!canDelete) return false;
+
+      if (isSupabaseConfigured && supabase) {
+        const { error } = await supabase.from('events').delete().eq('id', eventId);
+        if (error) return false;
+        await loadSupabaseData(currentUser.id);
+        return true;
+      }
+
+      setEvents((prev) => prev.filter((e) => e.id !== eventId));
+      setChatRooms((prev) => prev.filter((r) => r.eventId !== eventId));
+      setRsvps((prev) => prev.filter((r) => r.eventId !== eventId));
+      return true;
+    },
+    [currentUser, events, loadSupabaseData]
+  );
+
   const completeEventWithImpact = useCallback(
-    (
+    async (
       eventId: string,
       payload: {
         trashKg: number;
@@ -460,13 +1026,23 @@ export function useAdvocacyStore() {
         afterImageUrl?: string;
       }
     ) => {
-      if (!currentUser || !['organizer', 'admin'].includes(currentUser.role)) {
-        return false;
-      }
+      if (!currentUser) return false;
       const target = events.find((e) => e.id === eventId);
       if (!target) return false;
 
-      const wasCompleted = Boolean(target.isCompleted);
+      if (isSupabaseConfigured && supabase) {
+        await supabase
+          .from('events')
+          .update({
+            is_completed: true,
+            trash_collected_kg: (target.trashCollectedKg ?? 0) + Math.max(0, payload.trashKg),
+            seedlings_planted: (target.seedlingsPlanted ?? 0) + Math.max(0, payload.seedlings),
+            before_image_url: payload.beforeImageUrl ?? target.beforeImageUrl ?? null,
+            after_image_url: payload.afterImageUrl ?? target.afterImageUrl ?? null,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', eventId);
+      }
 
       setEvents((prev) =>
         prev.map((evt) =>
@@ -484,77 +1060,127 @@ export function useAdvocacyStore() {
         )
       );
 
-      logQuickImpact({
+      await logQuickImpact({
         location: `${target.location}, ${target.municipality}`,
         trashKgAdded: Math.max(0, payload.trashKg),
         seedlingsAdded: Math.max(0, payload.seedlings),
         volunteersAdded: 0,
-        driveCompleted: !wasCompleted,
-        note: `Organizer completion log for ${target.title}.`,
+        driveCompleted: !target.isCompleted,
+        note: `Completion log for ${target.title}.`,
       });
-
       return true;
     },
     [currentUser, events, logQuickImpact]
   );
 
   const sendChatMessage = useCallback(
-    (roomId: string, body: string, senderNameOverride?: string) => {
+    async (roomId: string, body: string, imageFile?: File | null) => {
+      if (!currentUser) return null;
       const trimmed = body.trim();
-      if (!trimmed) return null;
+      if (!trimmed && !imageFile) return null;
+
+      let uploadedImageUrl: string | null = null;
+      if (imageFile) {
+        uploadedImageUrl = await uploadImageToBucket('chat-photos', roomId, imageFile);
+      }
+
+      if (isSupabaseConfigured && supabase) {
+        const { data, error } = await supabase
+          .from('chat_messages')
+          .insert({
+            room_id: roomId,
+            sender_id: currentUser.id,
+            sender_name: currentUser.fullName || currentUser.email,
+            sender_role: currentUser.role,
+            body: trimmed.slice(0, 2000),
+            image_url: uploadedImageUrl,
+          })
+          .select('*')
+          .single();
+
+        if (error || !data) throw error ?? new Error('Unable to send message.');
+
+        const saved: ChatMessage = {
+          id: data.id,
+          roomId: data.room_id,
+          senderId: data.sender_id,
+          senderName: data.sender_name,
+          senderRole: data.sender_role === 'admin' ? 'admin' : 'volunteer_organizer',
+          body: data.body || '',
+          imageUrl: data.image_url ?? null,
+          createdAt: data.created_at,
+        };
+        setChatMessages((prev) => (prev.some((m) => m.id === saved.id) ? prev : [...prev, saved]));
+        return saved;
+      }
 
       const msg: ChatMessage = {
         id: `msg-${Date.now()}`,
         roomId,
-        senderId: currentUser?.id ?? 'guest-volunteer',
-        senderName: currentUser?.fullName ?? senderNameOverride ?? 'Eco-Volunteer',
-        senderRole: currentUser?.role ?? 'volunteer',
+        senderId: currentUser.id,
+        senderName: currentUser.fullName,
+        senderRole: currentUser.role,
         body: trimmed.slice(0, 2000),
+        imageUrl: uploadedImageUrl,
         createdAt: new Date().toISOString(),
       };
       setChatMessages((prev) => [...prev, msg]);
       return msg;
     },
-    [currentUser]
+    [currentUser, uploadImageToBucket]
   );
 
   const updateSiteSettings = useCallback(
-    (patch: Partial<SiteSettings>) => {
+    async (patch: Partial<SiteSettings>) => {
       if (currentUser?.role !== 'admin') return false;
 
       const safePatch: Partial<SiteSettings> = { ...patch };
-      if (safePatch.facebookUrl && !isSafeHttpUrl(safePatch.facebookUrl)) {
-        delete safePatch.facebookUrl;
+      if (safePatch.facebookUrl && !isSafeHttpUrl(safePatch.facebookUrl)) delete safePatch.facebookUrl;
+      if (safePatch.instagramUrl && !isSafeHttpUrl(safePatch.instagramUrl)) delete safePatch.instagramUrl;
+      if (safePatch.tiktokUrl && !isSafeHttpUrl(safePatch.tiktokUrl)) delete safePatch.tiktokUrl;
+      if (safePatch.advocateImageUrl !== undefined && !isSafeImageSrc(safePatch.advocateImageUrl)) {
+        delete safePatch.advocateImageUrl;
       }
-      if (safePatch.instagramUrl && !isSafeHttpUrl(safePatch.instagramUrl)) {
-        delete safePatch.instagramUrl;
+      if (safePatch.advocateGalleryUrls !== undefined) {
+        safePatch.advocateGalleryUrls = normalizeGalleryUrls(safePatch.advocateGalleryUrls);
       }
-      if (safePatch.tiktokUrl && !isSafeHttpUrl(safePatch.tiktokUrl)) {
-        delete safePatch.tiktokUrl;
+      if (safePatch.aboutPillars !== undefined) {
+        safePatch.aboutPillars = normalizePillars(safePatch.aboutPillars);
       }
 
       setSiteSettings((prev) => ({ ...prev, ...safePatch }));
 
       if (isSupabaseConfigured && supabase) {
-        supabase
+        const dbPatch: Record<string, unknown> = {
+          updated_by: currentUser.id,
+          updated_at: new Date().toISOString(),
+        };
+        if (safePatch.heroHeadline !== undefined) dbPatch.hero_headline = safePatch.heroHeadline;
+        if (safePatch.heroSubtext !== undefined) dbPatch.hero_subtext = safePatch.heroSubtext;
+        if (safePatch.aboutEyebrow !== undefined) dbPatch.about_eyebrow = safePatch.aboutEyebrow;
+        if (safePatch.aboutTitle !== undefined) dbPatch.about_title = safePatch.aboutTitle;
+        if (safePatch.aboutMission !== undefined) dbPatch.about_mission = safePatch.aboutMission;
+        if (safePatch.aboutStory !== undefined) dbPatch.about_story = safePatch.aboutStory;
+        if (safePatch.advocateName !== undefined) dbPatch.advocate_name = safePatch.advocateName;
+        if (safePatch.advocateRole !== undefined) dbPatch.advocate_role = safePatch.advocateRole;
+        if (safePatch.advocateImageUrl !== undefined) dbPatch.advocate_image_url = safePatch.advocateImageUrl;
+        if (safePatch.advocateGalleryUrls !== undefined) dbPatch.advocate_gallery_urls = safePatch.advocateGalleryUrls;
+        if (safePatch.aboutPillars !== undefined) dbPatch.about_pillars = safePatch.aboutPillars;
+        if (safePatch.facebookUrl !== undefined) dbPatch.facebook_url = safePatch.facebookUrl;
+        if (safePatch.instagramUrl !== undefined) dbPatch.instagram_url = safePatch.instagramUrl;
+        if (safePatch.tiktokUrl !== undefined) dbPatch.tiktok_url = safePatch.tiktokUrl;
+        if (safePatch.contactEmail !== undefined) dbPatch.contact_email = safePatch.contactEmail;
+        if (safePatch.footerText !== undefined) dbPatch.footer_text = safePatch.footerText;
+
+        const { error } = await supabase
           .from('site_settings')
-          .update({
-            hero_headline: safePatch.heroHeadline,
-            hero_subtext: safePatch.heroSubtext,
-            about_mission: safePatch.aboutMission,
-            advocate_name: safePatch.advocateName,
-            facebook_url: safePatch.facebookUrl,
-            instagram_url: safePatch.instagramUrl,
-            contact_email: safePatch.contactEmail,
-            footer_text: safePatch.footerText,
-            updated_at: new Date().toISOString(),
-          })
-          .eq('id', 1)
-          .then();
+          .update(dbPatch)
+          .eq('id', 1);
+        if (error) return false;
       }
       return true;
     },
-    [currentUser?.role]
+    [currentUser]
   );
 
   const sendBroadcastNotification = useCallback(
@@ -562,9 +1188,37 @@ export function useAdvocacyStore() {
       if (currentUser?.role !== 'admin') return null;
 
       if (isSupabaseConfigured && supabase) {
-        await supabase.functions.invoke('send-push-broadcast', {
-          body: { title: title.trim(), body: body.trim() },
-        });
+        const { data, error } = await supabase
+          .from('notifications')
+          .insert({
+            title: title.trim().slice(0, 120),
+            body: body.trim().slice(0, 500),
+            sent_by: currentUser.id,
+            sent_by_name: currentUser.fullName || 'Admin',
+            recipient_count: metrics.activeVolunteers,
+          })
+          .select('*')
+          .single();
+
+        if (!error && data) {
+          // Optional Edge Function trigger for mobile push tokens
+          supabase.functions
+            .invoke('send-push-broadcast', {
+              body: { title: title.trim(), body: body.trim() },
+            })
+            .catch(() => {});
+
+          const notif: BroadcastNotification = {
+            id: data.id,
+            title: data.title,
+            body: data.body,
+            sentByName: data.sent_by_name,
+            recipientCount: Number(data.recipient_count || metrics.activeVolunteers),
+            createdAt: data.created_at,
+          };
+          setNotifications((prev) => (prev.some((n) => n.id === notif.id) ? prev : [notif, ...prev]));
+          return notif;
+        }
       }
 
       const notif: BroadcastNotification = {
@@ -576,63 +1230,150 @@ export function useAdvocacyStore() {
         createdAt: new Date().toISOString(),
       };
       setNotifications((prev) => [notif, ...prev]);
+      alertCallbackRef.current?.(notif);
       return notif;
     },
     [currentUser, metrics.activeVolunteers]
   );
 
-  const submitPartnerInquiry = useCallback((input: PartnerInput) => {
-    const inquiry: PartnerInquiry = {
-      id: `inq-${Date.now()}`,
-      organization: input.organization.trim(),
-      contactName: input.contactName.trim(),
-      contactInfo: input.contactInfo.trim(),
-      partnerType: input.partnerType,
-      message: input.message.trim(),
-      createdAt: new Date().toISOString(),
-    };
-    setInquiries((prev) => [inquiry, ...prev]);
-    return inquiry;
-  }, []);
+  const submitPartnerInquiry = useCallback(
+    async (input: PartnerInput): Promise<PartnerSubmitResult> => {
+      const id = generateInquiryId();
+      const inquiry: PartnerInquiry = {
+        id,
+        organization: input.organization.trim().slice(0, 160),
+        contactName: input.contactName.trim().slice(0, 120),
+        contactInfo: input.contactInfo.trim().slice(0, 160),
+        partnerType: input.partnerType,
+        message: input.message.trim().slice(0, 2000),
+        status: 'new',
+        emailNotificationSent: false,
+        notifiedEmails: [],
+        createdAt: new Date().toISOString(),
+      };
 
-  const resetDemoData = useCallback(() => {
-    setMetrics(INITIAL_METRICS);
-    setEvents(INITIAL_EVENTS);
-    setLogs(INITIAL_LOGS);
-    setRsvps([]);
-    setInquiries([]);
-    setSiteSettings(INITIAL_SITE_SETTINGS);
-    setUsers(INITIAL_USERS);
-    setChatRooms(INITIAL_CHAT_ROOMS);
-    setChatMessages(INITIAL_CHAT_MESSAGES);
-    setNotifications(INITIAL_NOTIFICATIONS);
-  }, []);
+      if (!inquiry.organization || !inquiry.contactName || !inquiry.contactInfo) {
+        throw new Error('Please fill in organization, contact person, and email or phone.');
+      }
+
+      let emailSent = false;
+      let savedToCloud = false;
+
+      if (isSupabaseConfigured && supabase) {
+        const { error } = await supabase.from('partner_inquiries').insert({
+          id: inquiry.id,
+          organization: inquiry.organization,
+          contact_name: inquiry.contactName,
+          contact_info: inquiry.contactInfo,
+          partner_type: inquiry.partnerType,
+          message: inquiry.message,
+          status: 'new',
+        });
+        if (error) {
+          throw new Error('Could not save inquiry to the database. Please try again.');
+        }
+        savedToCloud = true;
+
+        try {
+          const { data: fnData } = await supabase.functions.invoke(
+            'notify-admins-partner-inquiry',
+            { body: { inquiryId: inquiry.id } }
+          );
+          if (fnData && typeof fnData === 'object' && 'sent' in fnData) {
+            emailSent = Boolean((fnData as { sent?: boolean }).sent);
+            if (Array.isArray((fnData as { recipients?: unknown }).recipients)) {
+              inquiry.notifiedEmails = (fnData as { recipients: string[] }).recipients;
+            }
+          }
+        } catch {
+          // Edge function may not be deployed yet; inquiry is still safely saved.
+        }
+        inquiry.emailNotificationSent = emailSent;
+      }
+
+      setPartnerInquiries((prev) =>
+        prev.some((x) => x.id === inquiry.id) ? prev : [inquiry, ...prev]
+      );
+      if (!savedToCloud && currentUser?.role === 'admin') {
+        inquiryCallbackRef.current?.(inquiry);
+      }
+
+      return { inquiry, emailSent, savedToCloud };
+    },
+    [currentUser?.role]
+  );
+
+  const updatePartnerInquiryStatus = useCallback(
+    async (inquiryId: string, status: PartnerInquiryStatus): Promise<boolean> => {
+      if (currentUser?.role !== 'admin') return false;
+      setPartnerInquiries((prev) =>
+        prev.map((inq) => (inq.id === inquiryId ? { ...inq, status } : inq))
+      );
+      if (isSupabaseConfigured && supabase) {
+        const { error } = await supabase
+          .from('partner_inquiries')
+          .update({ status })
+          .eq('id', inquiryId);
+        if (error) return false;
+      }
+      return true;
+    },
+    [currentUser?.role]
+  );
+
+  const deletePartnerInquiry = useCallback(
+    async (inquiryId: string): Promise<boolean> => {
+      if (currentUser?.role !== 'admin') return false;
+      setPartnerInquiries((prev) => prev.filter((inq) => inq.id !== inquiryId));
+      if (isSupabaseConfigured && supabase) {
+        const { error } = await supabase
+          .from('partner_inquiries')
+          .delete()
+          .eq('id', inquiryId);
+        if (error) return false;
+      }
+      return true;
+    },
+    [currentUser?.role]
+  );
+
+  const newInquiriesCount = useMemo(
+    () => partnerInquiries.filter((inq) => inq.status === 'new').length,
+    [partnerInquiries]
+  );
 
   return {
     metrics,
     events,
     logs,
     rsvps,
-    inquiries,
     siteSettings,
+    partnerInquiries,
+    newInquiriesCount,
     users,
     currentUser,
-    chatRooms,
+    authLoading,
+    myChatRooms,
     chatMessages,
     notifications,
+    unreadNotificationsCount,
     isSupabaseConfigured,
     signInWithGoogle,
     signOut,
+    uploadImageToBucket,
     updateCurrentProfile,
     updateUserRole,
     logQuickImpact,
     submitRsvp,
     createEvent,
+    deleteEvent,
     completeEventWithImpact,
     sendChatMessage,
     updateSiteSettings,
     sendBroadcastNotification,
+    markNotificationsRead,
     submitPartnerInquiry,
-    resetDemoData,
+    updatePartnerInquiryStatus,
+    deletePartnerInquiry,
   };
 }

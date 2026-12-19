@@ -1,5 +1,5 @@
 export type DriveCategory = 'Coastal Cleanup' | 'Tree/Mangrove Planting';
-export type UserRole = 'volunteer' | 'organizer' | 'admin';
+export type UserRole = 'volunteer_organizer' | 'admin';
 
 export interface ImpactMetrics {
   trashKg: number;
@@ -37,6 +37,7 @@ export interface DriveEvent {
   description: string;
   assemblyPoint: string;
   bringItems: string;
+  createdBy?: string | null;
   isCompleted?: boolean;
   trashCollectedKg?: number;
   seedlingsPlanted?: number;
@@ -79,6 +80,8 @@ export interface RsvpRecord {
   createdAt: string;
 }
 
+export type PartnerInquiryStatus = 'new' | 'reviewed' | 'contacted';
+
 export interface PartnerInquiry {
   id: string;
   organization: string;
@@ -86,6 +89,9 @@ export interface PartnerInquiry {
   contactInfo: string;
   partnerType: 'Barangay Council' | 'Youth / School Group' | 'Corporate Sponsor' | 'Environmental NGO';
   message: string;
+  status: PartnerInquiryStatus;
+  emailNotificationSent?: boolean;
+  notifiedEmails?: string[];
   createdAt: string;
 }
 
@@ -117,7 +123,14 @@ export interface ChatMessage {
   senderName: string;
   senderRole: UserRole;
   body: string;
+  imageUrl?: string | null;
   createdAt: string;
+}
+
+export interface AdvocatePillar {
+  number: string;
+  title: string;
+  detail: string;
 }
 
 export interface SiteSettings {
@@ -126,7 +139,14 @@ export interface SiteSettings {
   heroHeadline: string;
   heroSubtext: string;
   aboutMission: string;
+  aboutEyebrow: string;
+  aboutTitle: string;
+  aboutStory: string;
   advocateName: string;
+  advocateRole: string;
+  advocateImageUrl: string;
+  advocateGalleryUrls: string[];
+  aboutPillars: AdvocatePillar[];
   facebookUrl: string;
   instagramUrl: string;
   tiktokUrl: string;

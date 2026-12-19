@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Sprout } from 'lucide-react';
 
 interface ImageWithFallbackProps {
@@ -19,6 +19,10 @@ export function ImageWithFallback({
   imgClassName = '',
 }: ImageWithFallbackProps) {
   const [hasError, setHasError] = useState(false);
+
+  useEffect(() => {
+    setHasError(false);
+  }, [src]);
 
   if (hasError) {
     return (
