@@ -15,7 +15,7 @@ import { OrganizerManagerModal } from './components/OrganizerManagerModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PartnerModal } from './components/PartnerModal';
 import { ProfileModal } from './components/ProfileModal';
-import { PWAInstallButton } from './components/PWAInstallButton';
+import { InstallAppBanner, PWAInstallButton } from './components/PWAInstallButton';
 import { QuickImpactModal } from './components/QuickImpactModal';
 import { RsvpModal } from './components/RsvpModal';
 import { IMPACT_SITES } from './data/seedData';
@@ -245,6 +245,8 @@ export default function App() {
             </div>
           </div>
         </div>
+
+        <InstallAppBanner />
 
         <ImpactDashboard
           metrics={metrics}
