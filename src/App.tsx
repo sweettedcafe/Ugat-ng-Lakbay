@@ -15,6 +15,7 @@ import { Navbar, AppPage } from './components/Navbar';
 import { OrganizerManagerModal } from './components/OrganizerManagerModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PartnerModal } from './components/PartnerModal';
+import { PrivacyPolicyModal } from './components/PrivacyPolicyModal';
 import { ProfileModal } from './components/ProfileModal';
 import { InstallAppBanner, PWAInstallButton } from './components/PWAInstallButton';
 import { QuickImpactModal } from './components/QuickImpactModal';
@@ -81,6 +82,7 @@ export default function App() {
     publicProfiles,
     signInWithGoogle,
     signOut,
+    deleteMyAccount,
     uploadImageToBucket,
     updateCurrentProfile,
     updateUserRole,
@@ -90,6 +92,7 @@ export default function App() {
     deleteEvent,
     completeEventWithImpact,
     sendChatMessage,
+    deleteChatMessage,
     updateSiteSettings,
     sendBroadcastNotification,
     markNotificationsRead,
@@ -108,6 +111,7 @@ export default function App() {
 
   const [quickLogOpen, setQuickLogOpen] = useState(false);
   const [partnerModalOpen, setPartnerModalOpen] = useState(false);
+  const [privacyModalOpen, setPrivacyModalOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [profileModalOpen, setProfileModalOpen] = useState(false);
   const [chatModalOpen, setChatModalOpen] = useState(false);
@@ -630,6 +634,7 @@ export default function App() {
         settings={siteSettings}
         onPartnerClick={() => setPartnerModalOpen(true)}
         onOpenPresentation={() => handleNavigate('present')}
+        onOpenPrivacy={() => setPrivacyModalOpen(true)}
       />
 
       {/* Modals */}
@@ -637,6 +642,7 @@ export default function App() {
         isOpen={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
         onSignInWithGoogle={signInWithGoogle}
+        onOpenPrivacy={() => setPrivacyModalOpen(true)}
       />
 
       <ProfileModal
@@ -661,6 +667,8 @@ export default function App() {
           setProfileModalOpen(false);
           notify('Signed out.');
         }}
+        onOpenPrivacy={() => setPrivacyModalOpen(true)}
+        onDeleteAccount={deleteMyAccount}
         onNotify={notify}
       />
 
@@ -672,6 +680,7 @@ export default function App() {
         currentUser={currentUser}
         onClose={() => setChatModalOpen(false)}
         onSendMessage={sendChatMessage}
+        onDeleteMessage={deleteChatMessage}
         onSelectVolunteer={(volunteerId) => setSelectedVolunteerId(volunteerId)}
         onPromptSignIn={() => setAuthModalOpen(true)}
         onNotify={notify}
@@ -729,6 +738,7 @@ export default function App() {
         defaultContact={currentUser?.email ?? ''}
         onClose={() => setRsvpModalOpen(false)}
         onSubmitRsvp={submitRsvp}
+        onOpenPrivacy={() => setPrivacyModalOpen(true)}
         onNotify={notify}
       />
 
@@ -736,7 +746,14 @@ export default function App() {
         isOpen={partnerModalOpen}
         onClose={() => setPartnerModalOpen(false)}
         onSubmit={submitPartnerInquiry}
+        onOpenPrivacy={() => setPrivacyModalOpen(true)}
         onNotify={notify}
+      />
+
+      <PrivacyPolicyModal
+        isOpen={privacyModalOpen}
+        settings={siteSettings}
+        onClose={() => setPrivacyModalOpen(false)}
       />
 
       <ShareDriveModal

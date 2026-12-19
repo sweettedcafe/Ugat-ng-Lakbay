@@ -369,33 +369,43 @@ function AvatarLightbox({
 
   return (
     <div
-      className="fixed inset-0 z-[80] bg-slate-950/92 backdrop-blur-sm flex items-center justify-center p-4 overflow-auto animate-modal-enter"
+      className="fixed inset-0 z-[80] bg-slate-950/92 backdrop-blur-sm flex items-center justify-center p-4 overflow-auto animate-modal-enter select-none"
+      style={{ WebkitTouchCallout: 'none', WebkitUserSelect: 'none' }}
       role="dialog"
       aria-modal="true"
       aria-label="Profile picture preview"
+      onContextMenu={(e) => e.preventDefault()}
       onClick={onClose}
     >
       <button
         type="button"
         aria-label="Close full profile picture"
         onClick={onClose}
-        className="fixed top-4 right-4 z-10 w-11 h-11 rounded-full bg-white/15 hover:bg-white/25 text-white inline-flex items-center justify-center cursor-pointer"
+        className="fixed top-4 right-4 z-30 w-11 h-11 rounded-full bg-white/15 hover:bg-white/25 text-white inline-flex items-center justify-center cursor-pointer"
       >
         <X className="w-5 h-5" />
       </button>
-      <img
-        src={highResSrc}
-        alt={alt}
+      <div
         onClick={(e) => {
           e.stopPropagation();
           setZoomed((prev) => !prev);
         }}
-        className={`rounded-3xl object-contain shadow-2xl border border-white/10 transition-transform duration-300 ${
+        onContextMenu={(e) => e.preventDefault()}
+        onDragStart={(e) => e.preventDefault()}
+        className={`relative rounded-3xl overflow-hidden shadow-2xl border border-white/10 transition-transform duration-300 ${
           zoomed
             ? 'w-[min(90vw,520px)] h-[min(80vh,520px)] scale-150 cursor-zoom-out'
             : 'w-[min(86vw,500px)] h-[min(78vh,500px)] cursor-zoom-in'
         }`}
-      />
+      >
+        <img
+          src={highResSrc}
+          alt={alt}
+          draggable={false}
+          className="w-full h-full object-contain pointer-events-none select-none"
+        />
+        <span aria-hidden="true" className="absolute inset-0 z-10 bg-transparent" />
+      </div>
     </div>
   );
 }

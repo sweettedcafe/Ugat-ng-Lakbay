@@ -13,6 +13,7 @@ interface RsvpModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSubmitRsvp: (input: RsvpInput) => Promise<RsvpRecord | null>;
+  onOpenPrivacy?: () => void;
   onNotify: (message: string) => void;
 }
 
@@ -24,12 +25,14 @@ export function RsvpModal({
   isOpen,
   onClose,
   onSubmitRsvp,
+  onOpenPrivacy,
   onNotify,
 }: RsvpModalProps) {
   const [fullName, setFullName] = useState(defaultName);
   const [contact, setContact] = useState(defaultContact);
   const [barangay, setBarangay] = useState('Vigan City');
   const [groupSize, setGroupSize] = useState('1');
+  const [consentAccepted, setConsentAccepted] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [issuedBadge, setIssuedBadge] = useState<RsvpRecord | null>(existingBadge);
@@ -39,6 +42,7 @@ export function RsvpModal({
       setIssuedBadge(existingBadge);
       if (defaultName && !fullName) setFullName(defaultName);
       if (defaultContact && !contact) setContact(defaultContact);
+      setConsentAccepted(false);
       setError('');
     }
   }, [isOpen, existingBadge, event?.id, defaultName, defaultContact]);
@@ -67,6 +71,11 @@ export function RsvpModal({
 
     if (!barangay.trim()) {
       setError('Please select or enter your barangay / municipality.');
+      return;
+    }
+
+    if (!consentAccepted) {
+      setError('Please agree to the Data Privacy notice before confirming your RSVP.');
       return;
     }
 
@@ -229,9 +238,33 @@ export function RsvpModal({
                   </div>
                 </div>
 
+                <label className="flex items-start gap-2.5 rounded-xl bg-[#F8FAFC] border border-slate-200 px-3.5 py-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={consentAccepted}
+                    onChange={(e) => setConsentAccepted(e.target.checked)}
+                    className="mt-0.5 w-4 h-4 rounded border-slate-300 text-[#1B4332] focus:ring-[#0F766E] shrink-0"
+                  />
+                  <span className="text-xs text-slate-600 leading-relaxed">
+                    I consent to Ugat ng Lakbay collecting my name, contact details, and barangay solely to coordinate this drive and issue my volunteer badge, under the Philippine Data Privacy Act (RA 10173).{' '}
+                    {onOpenPrivacy && (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.preventDefault();
+                          onOpenPrivacy();
+                        }}
+                        className="font-semibold text-[#0F766E] underline hover:text-[#1B4332] cursor-pointer"
+                      >
+                        Read Privacy Policy
+                      </button>
+                    )}
+                  </span>
+                </label>
+
                 <button
                   type="submit"
-                  disabled={submitting}
+                  disabled={submitting || !consentAccepted}
                   className="w-full min-h-[48px] px-5 py-3 rounded-xl bg-[#1B4332] hover:bg-[#122E22] text-white text-sm sm:text-base font-semibold transition-colors cursor-pointer disabled:opacity-60"
                 >
                   {submitting ? 'Confirming...' : 'Confirm RSVP & Generate Badge'}

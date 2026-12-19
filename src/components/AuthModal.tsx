@@ -5,9 +5,10 @@ interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSignInWithGoogle: () => Promise<void>;
+  onOpenPrivacy?: () => void;
 }
 
-export function AuthModal({ isOpen, onClose, onSignInWithGoogle }: AuthModalProps) {
+export function AuthModal({ isOpen, onClose, onSignInWithGoogle, onOpenPrivacy }: AuthModalProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
@@ -102,8 +103,17 @@ export function AuthModal({ isOpen, onClose, onSignInWithGoogle }: AuthModalProp
             <span>{loading ? 'Redirecting to Google...' : 'Continue with Google'}</span>
           </button>
 
-          <p className="text-[11px] text-center text-slate-500">
-            New accounts start as Volunteer / Organizer. Admins manage site settings and roles.
+          <p className="text-[11px] text-center text-slate-500 leading-relaxed">
+            New accounts start as Volunteer / Organizer. Your email is kept private and never shown on the public community feed.{' '}
+            {onOpenPrivacy && (
+              <button
+                type="button"
+                onClick={onOpenPrivacy}
+                className="font-semibold text-[#0F766E] underline hover:text-[#1B4332] cursor-pointer"
+              >
+                Privacy Policy (RA 10173)
+              </button>
+            )}
           </p>
         </div>
       </div>

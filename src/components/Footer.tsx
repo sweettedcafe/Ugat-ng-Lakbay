@@ -6,9 +6,10 @@ interface FooterProps {
   settings: SiteSettings;
   onPartnerClick: () => void;
   onOpenPresentation?: () => void;
+  onOpenPrivacy?: () => void;
 }
 
-export function Footer({ settings, onPartnerClick, onOpenPresentation }: FooterProps) {
+export function Footer({ settings, onPartnerClick, onOpenPresentation, onOpenPrivacy }: FooterProps) {
   const safeFacebook = isSafeHttpUrl(settings.facebookUrl)
     ? settings.facebookUrl
     : 'https://facebook.com';
@@ -79,6 +80,17 @@ export function Footer({ settings, onPartnerClick, onOpenPresentation }: FooterP
                   </button>
                 </li>
               )}
+              {onOpenPrivacy && (
+                <li>
+                  <button
+                    type="button"
+                    onClick={onOpenPrivacy}
+                    className="hover:text-white transition-colors cursor-pointer"
+                  >
+                    Privacy Policy (RA 10173)
+                  </button>
+                </li>
+              )}
             </ul>
           </div>
 
@@ -92,8 +104,17 @@ export function Footer({ settings, onPartnerClick, onOpenPresentation }: FooterP
           </div>
         </div>
 
-        <div className="mt-12 pt-6 border-t border-white/10 text-xs text-slate-400">
+        <div className="mt-12 pt-6 border-t border-white/10 text-xs text-slate-400 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <p>© {new Date().getFullYear()} {settings.footerText}</p>
+          {onOpenPrivacy && (
+            <button
+              type="button"
+              onClick={onOpenPrivacy}
+              className="text-left sm:text-right text-slate-300 hover:text-white underline underline-offset-2 transition-colors cursor-pointer"
+            >
+              Data Privacy Notice (RA 10173)
+            </button>
+          )}
         </div>
       </div>
     </footer>

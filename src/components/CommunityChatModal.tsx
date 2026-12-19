@@ -1,5 +1,5 @@
 import { ChangeEvent, FormEvent, useEffect, useRef, useState } from 'react';
-import { ImagePlus, Lock, MessageCircle, Send, X } from 'lucide-react';
+import { ImagePlus, Lock, MessageCircle, Send, Trash2, X } from 'lucide-react';
 import { ChatMessage, ChatRoom, UserProfile } from '../types/advocacy';
 
 interface CommunityChatModalProps {
@@ -10,6 +10,7 @@ interface CommunityChatModalProps {
   currentUser: UserProfile | null;
   onClose: () => void;
   onSendMessage: (roomId: string, body: string, imageFile?: File | null) => Promise<ChatMessage | null>;
+  onDeleteMessage: (messageId: string) => Promise<boolean>;
   onSelectVolunteer?: (volunteerId: string) => void;
   onPromptSignIn: () => void;
   onNotify: (msg: string) => void;
@@ -23,6 +24,7 @@ export function CommunityChatModal({
   currentUser,
   onClose,
   onSendMessage,
+  onDeleteMessage,
   onSelectVolunteer,
   onPromptSignIn,
   onNotify,
@@ -32,6 +34,8 @@ export function CommunityChatModal({
   const [selectedImage, setSelectedImage] = useState<File | null>(null);
   const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -255,29 +259,86 @@ export function CommunityChatModal({
                           </p>
                         )}
                         <div
-                          className={`rounded-2xl overflow-hidden text-sm leading-relaxed ${
-                            isMine
-                              ? 'bg-[#1B4332] text-white rounded-br-sm'
-                              : 'bg-slate-100 text-slate-800 rounded-bl-sm'
+                          className={`group flex items-end gap-1.5 ${
+                            isMine ? 'flex-row' : 'flex-row-reverse'
                           }`}
                         >
-                          {msg.imageUrl && (
+                          {isMine && confirmDeleteId !== msg.id && (
                             <button
                               type="button"
-                              onClick={() => setLightboxUrl(msg.imageUrl!)}
-                              className="block cursor-zoom-in"
+                              aria-label="Delete message for everyone"
+                              title="Delete for everyone"
+                              onClick={() => setConfirmDeleteId(msg.id)}
+                              className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 transition-colors cursor-pointer shrink-0 opacity-75 sm:opacity-0 sm:group-hover:opacity-100 focus-visible:opacity-100"
                             >
-                              <img
-                                src={msg.imageUrl}
-                                alt="Shared in group chat"
-                                className="max-h-60 w-auto object-cover"
-                              />
+                              <Trash2 className="w-3.5 h-3.5" />
                             </button>
                           )}
-                          {msg.body && (
-                            <p className="px-4 py-2.5 whitespace-pre-wrap break-words">{msg.body}</p>
-                          )}
+                          <div
+                            className={`rounded-2xl overflow-hidden text-sm leading-relaxed ${
+                              isMine
+                                ? 'bg-[#1B4332] text-white rounded-br-sm'
+                                : 'bg-slate-100 text-slate-800 rounded-bl-sm'
+                            }`}
+                          >
+                            {msg.imageUrl && (
+                              <button
+                                type="button"
+                                onClick={() => setLightboxUrl(msg.imageUrl!)}
+                                onContextMenu={(e) => e.preventDefault()}
+                                onDragStart={(e) => e.preventDefault()}
+                                className="relative block cursor-zoom-in select-none"
+                                style={{ WebkitTouchCallout: 'none' }}
+                              >
+                                <img
+                                  src={msg.imageUrl}
+                                  alt="Shared in group chat"
+                                  draggable={false}
+                                  onContextMenu={(e) => e.preventDefault()}
+                                  onDragStart={(e) => e.preventDefault()}
+                                  className="max-h-60 w-auto object-cover pointer-events-none select-none"
+                                />
+                                <span
+                                  aria-hidden="true"
+                                  className="absolute inset-0 z-10"
+                                />
+                              </button>
+                            )}
+                            {msg.body && (
+                              <p className="px-4 py-2.5 whitespace-pre-wrap break-words">{msg.body}</p>
+                            )}
+                          </div>
                         </div>
+                        {isMine && confirmDeleteId === msg.id && (
+                          <div className="mt-1 flex items-center gap-1.5 text-[11px]">
+                            <span className="text-slate-500">Delete for everyone?</span>
+                            <button
+                              type="button"
+                              disabled={deletingId === msg.id}
+                              onClick={async () => {
+                                setDeletingId(msg.id);
+                                const ok = await onDeleteMessage(msg.id);
+                                setDeletingId(null);
+                                setConfirmDeleteId(null);
+                                onNotify(
+                                  ok
+                                    ? 'Message deleted for everyone.'
+                                    : 'Could not delete message. You can only delete your own messages.'
+                                );
+                              }}
+                              className="px-2 py-0.5 rounded-md bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white font-semibold cursor-pointer"
+                            >
+                              {deletingId === msg.id ? 'Deleting...' : 'Delete'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              className="px-2 py-0.5 rounded-md border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        )}
                       </div>
                     );
                   })
@@ -348,17 +409,42 @@ export function CommunityChatModal({
         )}
       </div>
 
-      {/* Image Lightbox */}
+      {/* Protected Image Lightbox */}
       {lightboxUrl && (
         <div
-          className="fixed inset-0 z-[70] bg-slate-950/85 flex items-center justify-center p-4"
+          className="fixed inset-0 z-[70] bg-slate-950/88 flex items-center justify-center p-4 select-none"
+          style={{ WebkitTouchCallout: 'none' }}
+          onContextMenu={(e) => e.preventDefault()}
           onClick={() => setLightboxUrl(null)}
         >
-          <img
-            src={lightboxUrl}
-            alt="Full size chat image"
-            className="max-h-[90vh] max-w-[92vw] rounded-xl shadow-2xl"
-          />
+          <button
+            type="button"
+            aria-label="Close photo preview"
+            onClick={() => setLightboxUrl(null)}
+            className="absolute top-4 right-4 z-20 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white inline-flex items-center justify-center cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+          <div
+            className="relative max-h-[90vh] max-w-[92vw] rounded-xl overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+            onContextMenu={(e) => e.preventDefault()}
+            onDragStart={(e) => e.preventDefault()}
+          >
+            <img
+              src={lightboxUrl}
+              alt="Full size chat image"
+              draggable={false}
+              className="max-h-[90vh] max-w-[92vw] object-contain pointer-events-none select-none"
+            />
+            <div aria-hidden="true" className="absolute inset-0 z-10" />
+            <span
+              aria-hidden="true"
+              className="absolute bottom-3 right-3 z-20 px-2.5 py-1 rounded-full bg-slate-950/55 text-white/85 text-[11px] font-medium pointer-events-none"
+            >
+              © Ugat ng Lakbay
+            </span>
+          </div>
         </div>
       )}
     </div>

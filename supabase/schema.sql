@@ -341,9 +341,9 @@ alter table public.chat_messages enable row level security;
 alter table public.site_settings enable row level security;
 alter table public.notifications enable row level security;
 
--- Profiles
+-- Profiles (private emails visible strictly to owner or Admin; public info uses get_public_profiles())
 drop policy if exists "Profiles readable by authenticated users" on public.profiles;
-create policy "Profiles readable by authenticated users" on public.profiles for select to authenticated using (true);
+create policy "Profiles readable by authenticated users" on public.profiles for select to authenticated using (auth.uid() = id or public.is_admin());
 drop policy if exists "Users update own profile" on public.profiles;
 create policy "Users update own profile" on public.profiles for update to authenticated using (auth.uid() = id) with check (auth.uid() = id);
 drop policy if exists "Admins update any profile" on public.profiles;
@@ -366,9 +366,13 @@ create policy "Creators & Admins can update drives" on public.events for update 
 drop policy if exists "Creators & Admins can delete drives" on public.events;
 create policy "Creators & Admins can delete drives" on public.events for delete to authenticated using (created_by = auth.uid() or public.is_admin());
 
--- RSVPs
+-- RSVPs (RA 10173 privacy: personal contact info visible only to the volunteer, drive creator, or Admin)
 drop policy if exists "RSVPs readable publicly for counts or scoped to user" on public.rsvps;
-create policy "RSVPs readable publicly for counts or scoped to user" on public.rsvps for select using (true);
+create policy "RSVPs readable publicly for counts or scoped to user" on public.rsvps for select to authenticated using (
+  auth.uid() = user_id
+  or public.is_admin()
+  or exists (select 1 from public.events e where e.id = rsvps.event_id and e.created_by = auth.uid())
+);
 drop policy if exists "Signed-in users RSVP for themselves" on public.rsvps;
 create policy "Signed-in users RSVP for themselves" on public.rsvps for insert to authenticated with check (auth.uid() = user_id);
 drop policy if exists "Users update own RSVP or Admin" on public.rsvps;
@@ -418,6 +422,10 @@ create policy "Members or Admins read chat messages" on public.chat_messages for
 drop policy if exists "Members or Admins send chat messages" on public.chat_messages;
 create policy "Members or Admins send chat messages" on public.chat_messages for insert to authenticated with check (
   sender_id = auth.uid() and (public.is_admin() or public.is_room_member(chat_messages.room_id))
+);
+drop policy if exists "Senders delete own chat messages" on public.chat_messages;
+create policy "Senders delete own chat messages" on public.chat_messages for delete to authenticated using (
+  sender_id = auth.uid()
 );
 
 -- Site Settings (CMS)
@@ -683,7 +691,7 @@ create policy "Signed-in users post comments" on public.community_comments
   for insert to authenticated with check (author_id = auth.uid());
 drop policy if exists "Authors & Admins delete comments" on public.community_comments;
 create policy "Authors & Admins delete comments" on public.community_comments
-  for delete to authenticated using (author_id = auth.uid() or public.is_admin());
+  for delete to authenticated using (author_id = auth.uid());
 
 drop policy if exists "Comment reactions publicly readable" on public.community_comment_reactions;
 create policy "Comment reactions publicly readable" on public.community_comment_reactions
@@ -818,6 +826,44 @@ do $$
 begin
   alter publication supabase_realtime add table public.volunteer_tree_waterings;
 exception when duplicate_object then null; end $$;
+
+-- =====================================================================
+-- 13. DATA PRIVACY ACT (RA 10173) SAFEGUARDS & DELETE-FOR-EVERYONE
+-- =====================================================================
+
+-- Ensure DELETE realtime events carry the deleted row ID to all members
+alter table public.chat_messages replica identity full;
+alter table public.community_comments replica identity full;
+
+-- Allow chat message senders to delete their own uploaded chat photos
+drop policy if exists "Senders delete own chat photos" on storage.objects;
+create policy "Senders delete own chat photos" on storage.objects
+  for delete to authenticated using (
+    bucket_id = 'chat-photos' and owner = auth.uid()
+  );
+
+-- Self-service Right to Erasure (RA 10173 Sec. 16(e))
+-- Permanently deletes ONLY the signed-in caller's account and cascaded personal records.
+create or replace function public.delete_my_account()
+returns boolean
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_uid uuid := auth.uid();
+begin
+  if v_uid is null then
+    raise exception 'Authentication required';
+  end if;
+
+  delete from auth.users where id = v_uid;
+  return true;
+end;
+$$;
+
+revoke all on function public.delete_my_account() from public;
+grant execute on function public.delete_my_account() to authenticated;
 
 -- AFTER YOUR FIRST GOOGLE SIGN-IN, PROMOTE YOURSELF TO ADMIN:
 -- update public.profiles set role = 'admin' where email = 'baitajay25@gmail.com';

@@ -271,6 +271,7 @@ export function CommunitySection({
     Record<string, { parentCommentId: string; replyToName: string } | null>
   >({});
   const [confirmDeletePostId, setConfirmDeletePostId] = useState<string | null>(null);
+  const [confirmDeleteCommentId, setConfirmDeleteCommentId] = useState<string | null>(null);
   const [lightboxImage, setLightboxImage] = useState<{ src: string; alt: string } | null>(null);
   const [bursts, setBursts] = useState<Record<string, EcoBurstState>>({});
   const commentInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
@@ -500,9 +501,7 @@ export function CommunitySection({
     comment: CommunityComment,
     isNestedReply: boolean
   ) => {
-    const canDeleteComment =
-      Boolean(currentUser) &&
-      (currentUser!.role === 'admin' || comment.authorId === currentUser!.id);
+    const canDeleteComment = Boolean(currentUser) && comment.authorId === currentUser!.id;
     const cStats = reactionsByComment.get(comment.id) ?? {
       tree: 0,
       water: 0,
@@ -555,19 +554,39 @@ export function CommunitySection({
                   {formatRelativeTime(comment.createdAt)}
                 </span>
               </div>
-              {canDeleteComment && (
-                <button
-                  type="button"
-                  aria-label="Delete comment"
-                  onClick={async () => {
-                    const ok = await onDeleteComment(comment.id);
-                    if (!ok) onNotify('Could not delete comment.');
-                  }}
-                  className="text-slate-400 hover:text-red-600 cursor-pointer shrink-0 p-0.5"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
+              {canDeleteComment &&
+                (confirmDeleteCommentId === comment.id ? (
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const ok = await onDeleteComment(comment.id);
+                        setConfirmDeleteCommentId(null);
+                        onNotify(ok ? 'Comment deleted.' : 'Could not delete comment.');
+                      }}
+                      className="px-2 py-0.5 rounded-md bg-red-600 text-white text-[10px] font-semibold cursor-pointer"
+                    >
+                      Delete
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteCommentId(null)}
+                      className="px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-600 text-[10px] cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    aria-label="Delete own comment"
+                    title="Delete comment"
+                    onClick={() => setConfirmDeleteCommentId(comment.id)}
+                    className="text-slate-400 hover:text-red-600 cursor-pointer shrink-0 p-0.5"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                ))}
             </div>
             <p className="mt-1 text-xs sm:text-sm text-slate-700 leading-relaxed whitespace-pre-line">
               {comment.body}
@@ -934,7 +953,7 @@ export function CommunitySection({
                       </p>
                     )}
 
-                    {/* Attached Photo */}
+                    {/* Attached Protected Photo (downloads & long-press save disabled) */}
                     {post.imageUrl && (
                       <button
                         type="button"
@@ -944,14 +963,27 @@ export function CommunitySection({
                             alt: post.body || `${post.topic} by ${post.authorName}`,
                           })
                         }
-                        className="block w-full bg-slate-200 overflow-hidden cursor-zoom-in focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0F766E]"
+                        onContextMenu={(e) => e.preventDefault()}
+                        onDragStart={(e) => e.preventDefault()}
+                        style={{ WebkitTouchCallout: 'none', WebkitUserSelect: 'none' }}
+                        className="relative block w-full bg-slate-200 overflow-hidden cursor-zoom-in select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0F766E]"
                       >
                         <ImageWithFallback
                           src={post.imageUrl}
                           alt={post.body || `${post.topic} photo`}
                           fallbackLabel={post.topic}
-                          className="w-full max-h-[500px] object-cover"
+                          className="w-full max-h-[500px] object-cover pointer-events-none select-none"
                         />
+                        <span
+                          aria-hidden="true"
+                          className="absolute inset-0 z-10 bg-transparent"
+                        />
+                        <span
+                          aria-hidden="true"
+                          className="absolute bottom-2.5 right-3 z-20 px-2 py-0.5 rounded-full bg-slate-950/45 text-white/85 text-[10px] font-medium tracking-wide pointer-events-none backdrop-blur-[2px]"
+                        >
+                          © Ugat ng Lakbay
+                        </span>
                       </button>
                     )}
 
@@ -1146,25 +1178,41 @@ export function CommunitySection({
 
       {lightboxImage && (
         <div
-          className="fixed inset-0 z-[70] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-[70] bg-slate-950/88 backdrop-blur-sm flex items-center justify-center p-4 select-none"
+          style={{ WebkitTouchCallout: 'none', WebkitUserSelect: 'none' }}
           role="dialog"
           aria-modal="true"
+          onContextMenu={(e) => e.preventDefault()}
           onClick={() => setLightboxImage(null)}
         >
           <button
             type="button"
             aria-label="Close photo preview"
             onClick={() => setLightboxImage(null)}
-            className="absolute top-4 right-4 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white inline-flex items-center justify-center cursor-pointer"
+            className="absolute top-4 right-4 z-30 w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white inline-flex items-center justify-center cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
-          <img
-            src={lightboxImage.src}
-            alt={lightboxImage.alt}
+          <div
+            className="relative max-w-full max-h-[88vh] rounded-2xl overflow-hidden shadow-2xl"
             onClick={(e) => e.stopPropagation()}
-            className="max-w-full max-h-[88vh] rounded-2xl object-contain shadow-2xl"
-          />
+            onContextMenu={(e) => e.preventDefault()}
+            onDragStart={(e) => e.preventDefault()}
+          >
+            <img
+              src={lightboxImage.src}
+              alt={lightboxImage.alt}
+              draggable={false}
+              className="max-w-full max-h-[88vh] object-contain pointer-events-none select-none"
+            />
+            <span aria-hidden="true" className="absolute inset-0 z-10 bg-transparent" />
+            <span
+              aria-hidden="true"
+              className="absolute bottom-3 right-3 z-20 px-2.5 py-1 rounded-full bg-slate-950/55 text-white/85 text-[11px] font-medium pointer-events-none"
+            >
+              © Ugat ng Lakbay · Protected
+            </span>
+          </div>
         </div>
       )}
     </section>

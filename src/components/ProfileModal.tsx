@@ -1,5 +1,15 @@
 import { ChangeEvent, FormEvent, useEffect, useState } from 'react';
-import { Award, Camera, LogOut, Maximize2, MessageCircle, X } from 'lucide-react';
+import {
+  Award,
+  Camera,
+  Download,
+  LogOut,
+  Maximize2,
+  MessageCircle,
+  ShieldCheck,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { ILOCOS_SUR_MUNICIPALITIES } from '../data/seedData';
 import { RsvpRecord, UserProfile } from '../types/advocacy';
 import { LivingTreeCard, WaterableDriveItem } from './LivingTreeCard';
@@ -20,6 +30,8 @@ interface ProfileModalProps {
   onViewBadge: (rsvp: RsvpRecord) => void;
   onOpenEventChat: (eventId: string) => void;
   onSignOut: () => void;
+  onOpenPrivacy?: () => void;
+  onDeleteAccount?: () => Promise<{ ok: boolean; error?: string }>;
   onNotify: (msg: string) => void;
 }
 
@@ -37,6 +49,8 @@ export function ProfileModal({
   onViewBadge,
   onOpenEventChat,
   onSignOut,
+  onOpenPrivacy,
+  onDeleteAccount,
   onNotify,
 }: ProfileModalProps) {
   const [fullName, setFullName] = useState('');
@@ -45,6 +59,9 @@ export function ProfileModal({
   const [barangay, setBarangay] = useState('');
   const [uploading, setUploading] = useState(false);
   const [avatarLightboxOpen, setAvatarLightboxOpen] = useState(false);
+  const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
 
   useEffect(() => {
     if (user && isOpen) {
@@ -53,7 +70,11 @@ export function ProfileModal({
       setMunicipality(user.municipality || 'Vigan City');
       setBarangay(user.barangay || '');
     }
-    if (!isOpen) setAvatarLightboxOpen(false);
+    if (!isOpen) {
+      setAvatarLightboxOpen(false);
+      setConfirmDeleteAccount(false);
+      setDeleteError('');
+    }
   }, [user, isOpen]);
 
   useEffect(() => {
@@ -94,6 +115,67 @@ export function ProfileModal({
       barangay: barangay.trim(),
     });
     onNotify('Profile updated.');
+  };
+
+  const handleDownloadMyData = () => {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      privacyCompliance: 'Republic Act No. 10173 (Philippine Data Privacy Act of 2012)',
+      profile: {
+        id: user.id,
+        fullName: user.fullName,
+        email: user.email,
+        role: user.role,
+        bio: user.bio,
+        municipality: user.municipality,
+        barangay: user.barangay,
+        totalTrashKg: user.totalTrashKg,
+        totalSeedlingsPlanted: user.totalSeedlingsPlanted,
+      },
+      rsvps: myRsvps.map((r) => ({
+        eventId: r.eventId,
+        eventTitle: r.eventTitle,
+        eventDate: r.eventDate,
+        barangay: r.barangay,
+        contact: r.contact,
+        groupSize: r.groupSize,
+        badgeCode: r.badgeCode,
+        createdAt: r.createdAt,
+      })),
+    };
+
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: 'application/json;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `ugat-ng-lakbay-my-data-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    onNotify('Your personal data export (JSON) has been downloaded.');
+  };
+
+  const handleConfirmDeleteAccount = async () => {
+    if (!onDeleteAccount || deletingAccount) return;
+    setDeletingAccount(true);
+    setDeleteError('');
+    try {
+      const result = await onDeleteAccount();
+      if (result.ok) {
+        setConfirmDeleteAccount(false);
+        onClose();
+        onNotify('Your account and personal records have been deleted.');
+      } else {
+        setDeleteError(
+          result.error || 'Could not delete your account right now. Please try again.'
+        );
+      }
+    } finally {
+      setDeletingAccount(false);
+    }
   };
 
   return (
@@ -318,6 +400,90 @@ export function ProfileModal({
               </div>
             )}
           </div>
+
+          <div className="pt-4 border-t border-slate-100 space-y-3">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h4 className="font-display text-lg font-semibold text-[#1B4332] flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-[#0F766E]" />
+                  <span>Privacy &amp; Your Data (RA 10173)</span>
+                </h4>
+                <p className="text-xs text-slate-500 mt-0.5 leading-relaxed">
+                  Under the Philippine Data Privacy Act of 2012, you can review our policy, download a copy of your records, or permanently remove your account.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleDownloadMyData}
+                className="min-h-[40px] px-3.5 rounded-xl bg-[#F8FAFC] hover:bg-[#ECFDF3] border border-slate-200 text-[#1B4332] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5 text-[#0F766E]" />
+                <span>Download My Data (JSON)</span>
+              </button>
+
+              {onOpenPrivacy && (
+                <button
+                  type="button"
+                  onClick={onOpenPrivacy}
+                  className="min-h-[40px] px-3.5 rounded-xl bg-[#F8FAFC] hover:bg-slate-100 border border-slate-200 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#0F766E]" />
+                  <span>Privacy Policy</span>
+                </button>
+              )}
+
+              {onDeleteAccount && !confirmDeleteAccount && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConfirmDeleteAccount(true);
+                    setDeleteError('');
+                  }}
+                  className="min-h-[40px] px-3.5 rounded-xl bg-white hover:bg-red-50 border border-red-200 text-red-700 text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Delete My Account</span>
+                </button>
+              )}
+            </div>
+
+            {onDeleteAccount && confirmDeleteAccount && (
+              <div className="rounded-xl border border-red-200 bg-red-50/80 p-3.5 space-y-2.5">
+                <p className="text-xs text-red-900 leading-relaxed">
+                  <strong>Permanently delete your account?</strong> Your login, profile, RSVPs, and saved personal records will be removed and cannot be undone.
+                </p>
+                {deleteError && (
+                  <p className="text-xs text-red-800 bg-white/80 border border-red-200 rounded-lg px-2.5 py-1.5">
+                    {deleteError}
+                  </p>
+                )}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={deletingAccount}
+                    onClick={handleConfirmDeleteAccount}
+                    className="min-h-[38px] px-3.5 rounded-lg bg-red-700 hover:bg-red-800 disabled:opacity-60 text-white text-xs font-semibold cursor-pointer"
+                  >
+                    {deletingAccount ? 'Deleting...' : 'Yes, Delete Permanently'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deletingAccount}
+                    onClick={() => {
+                      setConfirmDeleteAccount(false);
+                      setDeleteError('');
+                    }}
+                    className="min-h-[38px] px-3.5 rounded-lg bg-white hover:bg-slate-100 border border-slate-300 text-slate-700 text-xs font-semibold cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
         </div>
       </div>
 
@@ -373,19 +539,40 @@ function SelfAvatarLightbox({
       >
         <X className="w-5 h-5" />
       </button>
-      <img
-        src={highResSrc}
-        alt={alt}
+      <div
+        onContextMenu={(e) => e.preventDefault()}
+        onDragStart={(e) => e.preventDefault()}
         onClick={(e) => {
           e.stopPropagation();
           setZoomed((prev) => !prev);
         }}
-        className={`rounded-3xl object-contain shadow-2xl border border-white/10 transition-transform duration-300 ${
+        className={`relative select-none rounded-3xl overflow-hidden shadow-2xl border border-white/10 transition-transform duration-300 ${
           zoomed
             ? 'w-[min(90vw,520px)] h-[min(80vh,520px)] scale-150 cursor-zoom-out'
             : 'w-[min(86vw,500px)] h-[min(78vh,500px)] cursor-zoom-in'
         }`}
-      />
+        style={{ WebkitTouchCallout: 'none', WebkitUserSelect: 'none' }}
+      >
+        <img
+          src={highResSrc}
+          alt={alt}
+          draggable={false}
+          onContextMenu={(e) => e.preventDefault()}
+          className="w-full h-full object-contain pointer-events-none select-none"
+          style={{ WebkitTouchCallout: 'none' }}
+        />
+        <div
+          aria-hidden="true"
+          className="absolute inset-0 bg-transparent"
+          onContextMenu={(e) => e.preventDefault()}
+        />
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute bottom-3 right-3 px-2.5 py-1 rounded-full bg-slate-950/55 text-white/80 text-[10px] font-medium tracking-wide backdrop-blur-xs"
+        >
+          © Ugat ng Lakbay
+        </span>
+      </div>
     </div>
   );
 }

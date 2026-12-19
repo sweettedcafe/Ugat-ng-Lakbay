@@ -305,7 +305,9 @@ export function useAdvocacyStore(
     ] = await Promise.all([
       client.from('site_settings').select('*').eq('id', 1).maybeSingle(),
       client.from('events').select('*').order('event_date', { ascending: true }),
-      client.from('rsvps').select('*').order('created_at', { ascending: false }),
+      activeUserId
+        ? client.from('rsvps').select('*').order('created_at', { ascending: false })
+        : Promise.resolve({ data: [] as Record<string, any>[], error: null }),
       client.from('impact_logs').select('*').order('created_at', { ascending: false }).limit(20),
       client.from('notifications').select('*').order('created_at', { ascending: false }).limit(30),
       client.from('community_posts').select('*').order('created_at', { ascending: false }).limit(200),
@@ -613,6 +615,7 @@ export function useAdvocacyStore(
         );
       }
     } else {
+      setRsvps([]);
       setChatRooms([]);
       setChatMessages([]);
       setUsers([]);
@@ -675,6 +678,15 @@ export function useAdvocacyStore(
           setChatMessages((prev) =>
             prev.some((x) => x.id === incoming.id) ? prev : [...prev, incoming]
           );
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'DELETE', schema: 'public', table: 'chat_messages' },
+        (payload) => {
+          const oldId = (payload.old as Record<string, any>)?.id;
+          if (!oldId) return;
+          setChatMessages((prev) => prev.filter((x) => x.id !== oldId));
         }
       )
       .on(
@@ -1360,6 +1372,62 @@ export function useAdvocacyStore(
     },
     [currentUser, uploadImageToBucket]
   );
+
+  // Strict: users can delete ONLY their own group chat message (removed for everyone)
+  const deleteChatMessage = useCallback(
+    async (messageId: string): Promise<boolean> => {
+      if (!currentUser) return false;
+      const target = chatMessages.find((m) => m.id === messageId);
+      if (!target || target.senderId !== currentUser.id) return false;
+
+      if (isSupabaseConfigured && supabase) {
+        const { error } = await supabase
+          .from('chat_messages')
+          .delete()
+          .eq('id', messageId)
+          .eq('sender_id', currentUser.id);
+        if (error) return false;
+
+        // Best-effort cleanup of uploaded chat photo if stored in our bucket
+        if (target.imageUrl && target.imageUrl.includes('/chat-photos/')) {
+          const pathPart = target.imageUrl.split('/chat-photos/')[1]?.split('?')[0];
+          if (pathPart) {
+            void supabase.storage.from('chat-photos').remove([decodeURIComponent(pathPart)]);
+          }
+        }
+      }
+
+      setChatMessages((prev) => prev.filter((m) => m.id !== messageId));
+      return true;
+    },
+    [currentUser, chatMessages]
+  );
+
+  // Self-service Right to Erasure under Philippine Data Privacy Act (RA 10173 Sec. 16(e))
+  const deleteMyAccount = useCallback(async (): Promise<{ ok: boolean; error?: string }> => {
+    if (!currentUser) return { ok: false, error: 'You are not signed in.' };
+
+    if (isSupabaseConfigured && supabase) {
+      const { error } = await supabase.rpc('delete_my_account');
+      if (error) {
+        return {
+          ok: false,
+          error:
+            'Automatic deletion could not complete right now. Please run the latest SQL update in Supabase or email our Data Protection Officer.',
+        };
+      }
+      await supabase.auth.signOut();
+    }
+
+    setCurrentUser(null);
+    setRsvps([]);
+    setChatRooms([]);
+    setChatMessages([]);
+    setUsers((prev) => prev.filter((u) => u.id !== currentUser.id));
+    setCommunityPosts((prev) => prev.filter((p) => p.authorId !== currentUser.id));
+    setCommunityComments((prev) => prev.filter((c) => c.authorId !== currentUser.id));
+    return { ok: true };
+  }, [currentUser]);
 
   const updateSiteSettings = useCallback(
     async (patch: Partial<SiteSettings>) => {
@@ -2052,10 +2120,14 @@ export function useAdvocacyStore(
       if (!currentUser) return false;
       const target = communityComments.find((c) => c.id === commentId);
       if (!target) return false;
-      if (currentUser.role !== 'admin' && target.authorId !== currentUser.id) return false;
+      if (target.authorId !== currentUser.id) return false;
 
       if (isSupabaseConfigured && supabase) {
-        const { error } = await supabase.from('community_comments').delete().eq('id', commentId);
+        const { error } = await supabase
+          .from('community_comments')
+          .delete()
+          .eq('id', commentId)
+          .eq('author_id', currentUser.id);
         if (error) return false;
       }
       const removedIds = new Set(
@@ -2268,6 +2340,8 @@ export function useAdvocacyStore(
     deleteEvent,
     completeEventWithImpact,
     sendChatMessage,
+    deleteChatMessage,
+    deleteMyAccount,
     updateSiteSettings,
     sendBroadcastNotification,
     markNotificationsRead,
