@@ -1,6 +1,5 @@
 import { useState } from 'react';
 import { Sprout, X } from 'lucide-react';
-import { isSupabaseConfigured } from '../lib/supabase';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -73,15 +72,6 @@ export function AuthModal({ isOpen, onClose, onSignInWithGoogle }: AuthModalProp
           {error && (
             <div className="text-xs sm:text-sm text-red-700 bg-red-50 border border-red-200 rounded-xl px-4 py-3 leading-relaxed">
               {error}
-            </div>
-          )}
-
-          {!isSupabaseConfigured && (
-            <div className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 leading-relaxed">
-              Connect your Supabase project by adding <code className="font-mono font-semibold">VITE_SUPABASE_URL</code> and{' '}
-              <code className="font-mono font-semibold">VITE_SUPABASE_ANON_KEY</code> in Secrets, running{' '}
-              <code className="font-mono font-semibold">supabase/schema.sql</code> in SQL Editor, and enabling Google under{' '}
-              <strong>Authentication → Providers → Google</strong>.
             </div>
           )}
 

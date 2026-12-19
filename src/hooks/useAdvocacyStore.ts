@@ -660,7 +660,7 @@ export function useAdvocacyStore(
   const signInWithGoogle = useCallback(async () => {
     if (!isSupabaseConfigured || !supabase) {
       throw new Error(
-        'Supabase keys are not configured yet. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to Secrets and enable Google OAuth in Supabase.'
+        'Google Sign-In is temporarily unavailable right now. Please check back shortly.'
       );
     }
     const { error } = await supabase.auth.signInWithOAuth({
