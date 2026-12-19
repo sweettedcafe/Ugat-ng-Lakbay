@@ -3,9 +3,9 @@
     "relation": ["delegate_permission/common.handle_all_urls"],
     "target": {
       "namespace": "android_app",
-      "package_name": "app.vercel.ugat_ng_lakbay.twa",
+      "package_name": "app.vercel.ugat_ng_lakbay_drab.twa",
       "sha256_cert_fingerprints": [
-        "REPLACE_WITH_SHA256_FINGERPRINT_FROM_PWABUILDER"
+        "CE:E4:B5:21:84:9B:C2:A1:F4:C4:16:75:1A:50:40:5A:8C:CB:06:F9:78:BE:18:BE:55:A3:7C:25:6E:A2:44:56"
       ]
     }
   }
