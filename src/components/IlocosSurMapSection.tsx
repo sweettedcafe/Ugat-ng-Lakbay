@@ -160,6 +160,12 @@ export function IlocosSurMapSection({
   const upcomingCount = pins.filter((p) => !p.isCompleted).length;
   const completedCount = pins.filter((p) => p.isCompleted).length;
 
+  useEffect(() => {
+    if (selectedPin && !pins.some((p) => p.id === selectedPin.id)) {
+      setSelectedPin(null);
+    }
+  }, [pins, selectedPin]);
+
   // Initialize Leaflet map once
   useEffect(() => {
     if (!mapContainerRef.current || mapInstanceRef.current) return;

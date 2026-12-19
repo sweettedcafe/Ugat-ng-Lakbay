@@ -108,9 +108,10 @@ export function AdminConsoleModal({
 
   const portraitInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
-    if (isOpen) {
+    if (isOpen && !wasOpenRef.current) {
       setForm(settings);
       setTab(initialTab);
       setResetConfirmText('');
@@ -123,6 +124,7 @@ export function AdminConsoleModal({
         clearInquiries: false,
       });
     }
+    wasOpenRef.current = isOpen;
   }, [isOpen, settings, initialTab]);
 
   if (!isOpen || currentUser?.role !== 'admin') return null;
@@ -315,11 +317,23 @@ export function AdminConsoleModal({
     }
   };
 
-  const handleRestoreSampleSites = async () => {
+  const handleToggleSampleSites = async (hide: boolean) => {
     setSaving(true);
-    const ok = await onSaveSettings({ hideSampleSites: false });
+    setResetError(null);
+    const ok = await onSaveSettings({ hideSampleSites: hide });
     setSaving(false);
-    onNotify(ok ? 'Sample completed sites are visible again.' : 'Could not restore sample sites.');
+    if (ok) {
+      onNotify(
+        hide
+          ? 'Sample completed locations hidden.'
+          : 'Sample completed sites are visible again.'
+      );
+    } else {
+      const msg =
+        'Could not update Completed Locations in Supabase yet. Re-run the updated supabase/schema.sql in Supabase SQL Editor and try again.';
+      setResetError(msg);
+      onNotify(msg);
+    }
   };
 
   const tabs: { key: AdminTab; label: string; badge?: number; danger?: boolean }[] = [
@@ -1033,7 +1047,7 @@ export function AdminConsoleModal({
               </div>
             </div>
 
-            {settings.hideSampleSites && (
+            {settings.hideSampleSites ? (
               <div className="rounded-xl border border-[#D8F3DC] bg-[#ECFDF3] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <p className="text-xs sm:text-sm text-[#1B4332]">
                   Sample completed locations are currently hidden for a clean launch.
@@ -1041,11 +1055,26 @@ export function AdminConsoleModal({
                 <button
                   type="button"
                   disabled={saving}
-                  onClick={handleRestoreSampleSites}
+                  onClick={() => handleToggleSampleSites(false)}
                   className="min-h-[38px] px-3.5 rounded-lg bg-white border border-[#1B4332]/25 hover:bg-slate-50 text-[#1B4332] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap self-start sm:self-auto"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
                   <span>Restore Sample Sites</span>
+                </button>
+              </div>
+            ) : (
+              <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <p className="text-xs sm:text-sm text-amber-900">
+                  Built-in sample completed locations (photos &amp; pins) are still visible.
+                </p>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => handleToggleSampleSites(true)}
+                  className="min-h-[38px] px-3.5 rounded-lg bg-amber-700 hover:bg-amber-800 disabled:opacity-60 text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer whitespace-nowrap self-start sm:self-auto"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Hide Sample Sites Now</span>
                 </button>
               </div>
             )}

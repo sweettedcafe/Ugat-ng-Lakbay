@@ -263,7 +263,7 @@ export function useAdvocacyStore(
 
     if (settingsRes.data) {
       const d = settingsRes.data;
-      setSiteSettings({
+      setSiteSettings((prev) => ({
         appName: d.app_name || INITIAL_SITE_SETTINGS.appName,
         tagline: d.tagline || INITIAL_SITE_SETTINGS.tagline,
         heroHeadline: d.hero_headline || INITIAL_SITE_SETTINGS.heroHeadline,
@@ -284,8 +284,11 @@ export function useAdvocacyStore(
         tiktokUrl: isSafeHttpUrl(d.tiktok_url) ? d.tiktok_url : 'https://tiktok.com',
         contactEmail: d.contact_email || INITIAL_SITE_SETTINGS.contactEmail,
         footerText: d.footer_text || INITIAL_SITE_SETTINGS.footerText,
-        hideSampleSites: Boolean(d.hide_sample_sites),
-      });
+        hideSampleSites:
+          typeof d.hide_sample_sites === 'boolean'
+            ? d.hide_sample_sites
+            : prev.hideSampleSites,
+      }));
     }
 
     const rsvpRows = rsvpsRes.data ?? [];
@@ -1200,11 +1203,37 @@ export function useAdvocacyStore(
         if (safePatch.footerText !== undefined) dbPatch.footer_text = safePatch.footerText;
         if (safePatch.hideSampleSites !== undefined) dbPatch.hide_sample_sites = safePatch.hideSampleSites;
 
-        const { error } = await supabase
+        const { data: updatedRow, error } = await supabase
           .from('site_settings')
           .update(dbPatch)
-          .eq('id', 1);
-        if (error) return false;
+          .eq('id', 1)
+          .select('id')
+          .maybeSingle();
+
+        if (error) {
+          if (safePatch.hideSampleSites !== undefined) {
+            setSiteSettings((prev) => ({
+              ...prev,
+              hideSampleSites: !safePatch.hideSampleSites,
+            }));
+          }
+          return false;
+        }
+
+        if (!updatedRow) {
+          const { error: upsertErr } = await supabase
+            .from('site_settings')
+            .upsert({ id: 1, ...dbPatch }, { onConflict: 'id' });
+          if (upsertErr) {
+            if (safePatch.hideSampleSites !== undefined) {
+              setSiteSettings((prev) => ({
+                ...prev,
+                hideSampleSites: !safePatch.hideSampleSites,
+              }));
+            }
+            return false;
+          }
+        }
       }
       return true;
     },
@@ -1408,23 +1437,35 @@ export function useAdvocacyStore(
             if (error) fallbackErrors.push('partner inquiries');
           }
           if (options.clearSites) {
-            const { error } = await client
+            const payload = {
+              hide_sample_sites: true,
+              updated_by: currentUser.id,
+              updated_at: new Date().toISOString(),
+            };
+            const { data: updatedSite, error } = await client
               .from('site_settings')
-              .update({
-                hide_sample_sites: true,
-                updated_by: currentUser.id,
-                updated_at: new Date().toISOString(),
-              })
-              .eq('id', 1);
-            if (error) fallbackErrors.push('completed locations');
+              .update(payload)
+              .eq('id', 1)
+              .select('id, hide_sample_sites')
+              .maybeSingle();
+
+            if (error) {
+              fallbackErrors.push('completed locations');
+            } else if (!updatedSite) {
+              const { error: upsertErr } = await client
+                .from('site_settings')
+                .upsert({ id: 1, ...payload }, { onConflict: 'id' });
+              if (upsertErr) fallbackErrors.push('completed locations');
+            } else if (updatedSite.hide_sample_sites !== true) {
+              fallbackErrors.push('completed locations');
+            }
           }
 
           if (fallbackErrors.length > 0) {
-            await loadSupabaseData(currentUser.id);
             return {
               ok: false,
               syncedToCloud: false,
-              error: `Could not reset ${fallbackErrors.join(', ')} in Supabase yet. Re-run the updated supabase/schema.sql in Supabase SQL Editor and try again.`,
+              error: `Could not reset ${fallbackErrors.join(', ')} in Supabase yet. Re-run the updated supabase/schema.sql in Supabase SQL Editor and click Reset again.`,
             };
           }
         }

@@ -423,6 +423,8 @@ create policy "Members or Admins send chat messages" on public.chat_messages for
 -- Site Settings (CMS)
 drop policy if exists "Site settings publicly readable" on public.site_settings;
 create policy "Site settings publicly readable" on public.site_settings for select using (true);
+drop policy if exists "Only Admins insert site settings" on public.site_settings;
+create policy "Only Admins insert site settings" on public.site_settings for insert to authenticated with check (public.is_admin());
 drop policy if exists "Only Admins update site settings" on public.site_settings;
 create policy "Only Admins update site settings" on public.site_settings for update to authenticated using (public.is_admin()) with check (public.is_admin());
 
@@ -482,11 +484,12 @@ begin
   end if;
 
   if p_clear_sites then
-    update public.site_settings
+    insert into public.site_settings (id, hide_sample_sites, updated_by, updated_at)
+    values (1, true, auth.uid(), now())
+    on conflict (id) do update
       set hide_sample_sites = true,
-          updated_by = auth.uid(),
-          updated_at = now()
-      where id = 1;
+          updated_by = excluded.updated_by,
+          updated_at = excluded.updated_at;
   end if;
 
   return jsonb_build_object(
