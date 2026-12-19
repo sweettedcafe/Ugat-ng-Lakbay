@@ -9,6 +9,7 @@ interface NavbarProps {
 const NAV_LINKS = [
   { label: 'Impact', href: '#impact' },
   { label: 'Events', href: '#events' },
+  { label: 'Map', href: '#map' },
   { label: 'Sites', href: '#sites' },
   { label: 'About', href: '#about' },
 ];

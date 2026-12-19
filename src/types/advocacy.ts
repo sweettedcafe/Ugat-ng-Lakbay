@@ -1,4 +1,5 @@
 export type DriveCategory = 'Coastal Cleanup' | 'Tree/Mangrove Planting';
+export type UserRole = 'volunteer' | 'organizer' | 'admin';
 
 export interface ImpactMetrics {
   trashKg: number;
@@ -28,12 +29,19 @@ export interface DriveEvent {
   timeLabel: string;
   location: string;
   municipality: string;
+  latitude: number;
+  longitude: number;
   totalSpots: number;
   spotsTaken: number;
   imageUrl: string;
   description: string;
   assemblyPoint: string;
   bringItems: string;
+  isCompleted?: boolean;
+  trashCollectedKg?: number;
+  seedlingsPlanted?: number;
+  beforeImageUrl?: string;
+  afterImageUrl?: string;
 }
 
 export interface ImpactSite {
@@ -42,6 +50,8 @@ export interface ImpactSite {
   municipality: string;
   category: DriveCategory;
   completedDate: string;
+  latitude: number;
+  longitude: number;
   summaryMetric: string;
   secondaryMetric: string;
   volunteersCount: number;
@@ -61,6 +71,7 @@ export interface RsvpRecord {
   eventDate: string;
   eventLocation: string;
   eventCategory: DriveCategory;
+  userId?: string;
   fullName: string;
   contact: string;
   barangay: string;
@@ -75,5 +86,59 @@ export interface PartnerInquiry {
   contactInfo: string;
   partnerType: 'Barangay Council' | 'Youth / School Group' | 'Corporate Sponsor' | 'Environmental NGO';
   message: string;
+  createdAt: string;
+}
+
+export interface UserProfile {
+  id: string;
+  email: string;
+  fullName: string;
+  bio: string;
+  municipality: string;
+  barangay: string;
+  avatarUrl: string | null;
+  role: UserRole;
+  totalTrashKg: number;
+  totalSeedlingsPlanted: number;
+}
+
+export interface ChatRoom {
+  id: string;
+  eventId: string;
+  name: string;
+  memberIds: string[];
+  createdAt: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  roomId: string;
+  senderId: string;
+  senderName: string;
+  senderRole: UserRole;
+  body: string;
+  createdAt: string;
+}
+
+export interface SiteSettings {
+  appName: string;
+  tagline: string;
+  heroHeadline: string;
+  heroSubtext: string;
+  aboutMission: string;
+  advocateName: string;
+  facebookUrl: string;
+  instagramUrl: string;
+  tiktokUrl: string;
+  contactEmail: string;
+  footerText: string;
+}
+
+export interface BroadcastNotification {
+  id: string;
+  title: string;
+  body: string;
+  sentByName: string;
+  recipientCount: number;
   createdAt: string;
 }

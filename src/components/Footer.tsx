@@ -1,16 +1,27 @@
 import { Mail, RotateCcw, Sprout } from 'lucide-react';
-import { ADVOCACY_NAME, ADVOCACY_TAGLINE, CONTACT_EMAIL } from '../data/seedData';
+import { isSafeHttpUrl } from '../lib/supabase';
+import { SiteSettings } from '../types/advocacy';
 
 interface FooterProps {
+  settings: SiteSettings;
   onPartnerClick: () => void;
   onResetDemo: () => void;
 }
 
-export function Footer({ onPartnerClick, onResetDemo }: FooterProps) {
+export function Footer({ settings, onPartnerClick, onResetDemo }: FooterProps) {
+  const safeFacebook = isSafeHttpUrl(settings.facebookUrl)
+    ? settings.facebookUrl
+    : 'https://facebook.com';
+  const safeInstagram = isSafeHttpUrl(settings.instagramUrl)
+    ? settings.instagramUrl
+    : 'https://instagram.com';
+  const safeTiktok = isSafeHttpUrl(settings.tiktokUrl)
+    ? settings.tiktokUrl
+    : 'https://tiktok.com';
+
   return (
     <footer className="bg-[#122E22] text-slate-100">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-16">
-        {/* Top collaboration banner */}
         <div className="pb-12 border-b border-white/15 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
           <div className="max-w-xl">
             <h2 className="font-display text-2xl sm:text-3xl font-semibold text-white">
@@ -29,24 +40,23 @@ export function Footer({ onPartnerClick, onResetDemo }: FooterProps) {
           </button>
         </div>
 
-        {/* Footer links grid */}
         <div className="pt-10 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8">
           <div className="lg:col-span-2">
             <div className="inline-flex items-center gap-2 font-display text-xl font-semibold text-white">
               <span className="w-8 h-8 rounded-lg bg-[#D8F3DC] text-[#122E22] inline-flex items-center justify-center shrink-0">
                 <Sprout className="w-4 h-4" strokeWidth={2} />
               </span>
-              <span>{ADVOCACY_NAME}</span>
+              <span>{settings.appName}</span>
             </div>
             <p className="mt-3 text-sm text-[#D8F3DC]/80 max-w-sm leading-relaxed">
-              {ADVOCACY_TAGLINE} Grassroots coastal cleanups and tree/mangrove planting across Ilocos Sur, Philippines.
+              {settings.tagline} Grassroots coastal cleanups and tree/mangrove planting across Ilocos Sur, Philippines.
             </p>
             <a
-              href={`mailto:${CONTACT_EMAIL}`}
+              href={`mailto:${settings.contactEmail}`}
               className="mt-4 inline-flex items-center gap-2 text-sm text-white hover:text-[#D8F3DC] transition-colors"
             >
               <Mail className="w-4 h-4 text-[#D8F3DC]" />
-              <span>{CONTACT_EMAIL}</span>
+              <span>{settings.contactEmail}</span>
             </a>
           </div>
 
@@ -61,6 +71,11 @@ export function Footer({ onPartnerClick, onResetDemo }: FooterProps) {
               <li>
                 <a href="#events" className="hover:text-white transition-colors">
                   Upcoming Drives
+                </a>
+              </li>
+              <li>
+                <a href="#map" className="hover:text-white transition-colors">
+                  Impact Map
                 </a>
               </li>
               <li>
@@ -80,32 +95,17 @@ export function Footer({ onPartnerClick, onResetDemo }: FooterProps) {
             <h3 className="text-sm font-semibold text-white mb-3">Connect</h3>
             <ul className="space-y-2.5 text-sm text-slate-300">
               <li>
-                <a
-                  href="https://facebook.com"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="hover:text-white transition-colors"
-                >
+                <a href={safeFacebook} target="_blank" rel="noreferrer" className="hover:text-white transition-colors">
                   Facebook Page
                 </a>
               </li>
               <li>
-                <a
-                  href="https://instagram.com"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="hover:text-white transition-colors"
-                >
+                <a href={safeInstagram} target="_blank" rel="noreferrer" className="hover:text-white transition-colors">
                   Instagram Stories
                 </a>
               </li>
               <li>
-                <a
-                  href="https://tiktok.com"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="hover:text-white transition-colors"
-                >
+                <a href={safeTiktok} target="_blank" rel="noreferrer" className="hover:text-white transition-colors">
                   TikTok Field Logs
                 </a>
               </li>
@@ -114,7 +114,7 @@ export function Footer({ onPartnerClick, onResetDemo }: FooterProps) {
         </div>
 
         <div className="mt-12 pt-6 border-t border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs text-slate-400">
-          <p>© {new Date().getFullYear()} {ADVOCACY_NAME} · Ilocos Sur, Philippines.</p>
+          <p>© {new Date().getFullYear()} {settings.footerText}</p>
           <button
             type="button"
             onClick={onResetDemo}

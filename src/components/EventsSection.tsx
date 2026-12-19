@@ -1,4 +1,5 @@
-import { Award, Calendar, Clock, MapPin } from 'lucide-react';
+import { Award, Calendar, Clock, MapPin, MessageCircle, Navigation } from 'lucide-react';
+import { getGoogleMapsDirectionsUrl } from '../lib/supabase';
 import { DriveEvent, RsvpRecord } from '../types/advocacy';
 import { ImageWithFallback } from './ImageWithFallback';
 
@@ -7,6 +8,7 @@ interface EventsSectionProps {
   rsvps: RsvpRecord[];
   onSelectEventForRsvp: (event: DriveEvent) => void;
   onViewBadge: (rsvp: RsvpRecord) => void;
+  onOpenEventChat: (eventId: string) => void;
 }
 
 export function EventsSection({
@@ -14,12 +16,13 @@ export function EventsSection({
   rsvps,
   onSelectEventForRsvp,
   onViewBadge,
+  onOpenEventChat,
 }: EventsSectionProps) {
   return (
     <section id="events" className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-20 border-t border-slate-200/70">
       <div className="max-w-2xl mb-10">
         <p className="text-xs sm:text-sm font-medium text-[#0F766E] mb-1.5">
-          Upcoming Drives
+          Upcoming &amp; Active Drives
         </p>
         <h2
           className="font-display text-2xl sm:text-3xl lg:text-4xl font-semibold tracking-tight text-[#1B4332]"
@@ -28,7 +31,7 @@ export function EventsSection({
           Join us on the shoreline or in the foothills
         </h2>
         <p className="mt-3 text-sm sm:text-base text-slate-600 leading-relaxed">
-          Reserve a slot in one tap. After registering, you will receive a shareable digital eco-volunteer badge for Facebook or Instagram Stories.
+          Reserve a slot in one tap to unlock your shareable eco-volunteer badge and automatically join that drive’s community group chat.
         </p>
       </div>
 
@@ -46,7 +49,7 @@ export function EventsSection({
             >
               <div className="relative aspect-[16/10] bg-slate-100 overflow-hidden">
                 <ImageWithFallback
-                  src={event.imageUrl}
+                  src={event.afterImageUrl || event.imageUrl}
                   alt={`${event.title} in ${event.municipality}, Ilocos Sur`}
                   fallbackLabel={event.title}
                   className="w-full h-full object-cover transition-transform duration-300 hover:scale-[1.03]"
@@ -54,11 +57,16 @@ export function EventsSection({
               </div>
 
               <div className="p-5 sm:p-6 flex flex-col flex-1">
-                {/* Quiet unboxed metadata line */}
                 <p className="text-xs font-medium text-[#0F766E] mb-2">
                   <span>{event.category}</span>
                   <span aria-hidden="true" className="mx-1.5 text-slate-300">·</span>
                   <span className="text-slate-600">{event.municipality}</span>
+                  {event.isCompleted && (
+                    <>
+                      <span aria-hidden="true" className="mx-1.5 text-slate-300">·</span>
+                      <span className="text-[#1B4332] font-semibold">Completed</span>
+                    </>
+                  )}
                 </p>
 
                 <h3 className="font-display text-xl sm:text-2xl font-semibold text-[#1B4332] leading-snug">
@@ -69,7 +77,12 @@ export function EventsSection({
                   {event.description}
                 </p>
 
-                {/* Structured event details */}
+                {event.isCompleted && (
+                  <p className="mt-3 text-xs font-semibold text-[#1B4332] bg-[#ECFDF3] border border-[#D8F3DC] rounded-xl px-3.5 py-2 tabular-nums">
+                    Final tally: {event.trashCollectedKg ?? 0} kg trash collected · {event.seedlingsPlanted ?? 0} seedlings planted
+                  </p>
+                )}
+
                 <dl className="mt-5 pt-4 border-t border-slate-100 space-y-2 text-sm text-slate-700">
                   <div className="flex items-center gap-2.5">
                     <Calendar className="w-4 h-4 text-[#0F766E] shrink-0" />
@@ -81,14 +94,24 @@ export function EventsSection({
                     <dt className="sr-only">Time</dt>
                     <dd>{event.timeLabel}</dd>
                   </div>
-                  <div className="flex items-start gap-2.5">
-                    <MapPin className="w-4 h-4 text-[#0F766E] shrink-0 mt-0.5" />
-                    <dt className="sr-only">Location</dt>
-                    <dd>{event.location}</dd>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-start gap-2.5 min-w-0">
+                      <MapPin className="w-4 h-4 text-[#0F766E] shrink-0 mt-0.5" />
+                      <dt className="sr-only">Location</dt>
+                      <dd>{event.location}</dd>
+                    </div>
+                    <a
+                      href={getGoogleMapsDirectionsUrl(event.latitude, event.longitude)}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-[#0F766E] hover:text-[#1B4332] shrink-0 whitespace-nowrap mt-0.5"
+                    >
+                      <Navigation className="w-3.5 h-3.5" />
+                      <span>Directions</span>
+                    </a>
                   </div>
                 </dl>
 
-                {/* Capacity progress bar + action */}
                 <div className="mt-5 pt-4 border-t border-slate-100">
                   <div className="flex items-center justify-between text-xs sm:text-sm mb-2">
                     <span className={`font-semibold tabular-nums ${spotsLeft <= 10 && !isFull ? 'text-amber-700' : 'text-[#1B4332]'}`}>
@@ -108,33 +131,44 @@ export function EventsSection({
                   </div>
 
                   {existingRsvp ? (
-                    <div className="flex flex-col sm:flex-row gap-2.5">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <button
                         type="button"
                         onClick={() => onViewBadge(existingRsvp)}
-                        className="flex-1 min-h-[44px] px-4 py-2.5 rounded-xl bg-[#D8F3DC] hover:bg-[#c5ebc9] text-[#1B4332] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                        className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#D8F3DC] hover:bg-[#c5ebc9] text-[#1B4332] text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                       >
                         <Award className="w-4 h-4" />
-                        <span>View Eco-Volunteer Badge</span>
+                        <span>View Badge</span>
                       </button>
                       <button
                         type="button"
-                        onClick={() => onSelectEventForRsvp(event)}
-                        disabled={isFull}
-                        className="min-h-[44px] px-4 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-sm font-medium transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                        onClick={() => onOpenEventChat(event.id)}
+                        className="min-h-[44px] px-4 py-2.5 rounded-xl bg-[#0F766E] hover:bg-[#0D5E58] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                       >
-                        Add Guest
+                        <MessageCircle className="w-4 h-4" />
+                        <span>Group Chat</span>
                       </button>
                     </div>
                   ) : (
-                    <button
-                      type="button"
-                      disabled={isFull}
-                      onClick={() => onSelectEventForRsvp(event)}
-                      className="w-full min-h-[46px] px-5 py-2.5 rounded-xl bg-[#1B4332] hover:bg-[#122E22] text-white text-sm font-semibold transition-colors cursor-pointer disabled:bg-slate-300 disabled:text-slate-600 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0F766E] focus-visible:ring-offset-2 active:scale-[0.99]"
-                    >
-                      {isFull ? 'Drive Full' : 'RSVP Now'}
-                    </button>
+                    <div className="flex gap-2.5">
+                      <button
+                        type="button"
+                        disabled={isFull || event.isCompleted}
+                        onClick={() => onSelectEventForRsvp(event)}
+                        className="flex-1 min-h-[46px] px-5 py-2.5 rounded-xl bg-[#1B4332] hover:bg-[#122E22] text-white text-sm font-semibold transition-colors cursor-pointer disabled:bg-slate-300 disabled:text-slate-600 disabled:cursor-not-allowed"
+                      >
+                        {event.isCompleted ? 'Completed' : isFull ? 'Drive Full' : 'RSVP Now'}
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`Open chat for ${event.title}`}
+                        onClick={() => onOpenEventChat(event.id)}
+                        className="min-h-[46px] px-4 rounded-xl border border-slate-300 hover:bg-slate-50 text-slate-700 text-sm font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                      >
+                        <MessageCircle className="w-4 h-4 text-[#0F766E]" />
+                        <span className="hidden sm:inline">Chat</span>
+                      </button>
+                    </div>
                   )}
                 </div>
               </div>

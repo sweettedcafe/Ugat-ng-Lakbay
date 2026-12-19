@@ -1,4 +1,14 @@
-import { DriveEvent, ImpactLogEntry, ImpactMetrics, ImpactSite } from '../types/advocacy';
+import {
+  BroadcastNotification,
+  ChatMessage,
+  ChatRoom,
+  DriveEvent,
+  ImpactLogEntry,
+  ImpactMetrics,
+  ImpactSite,
+  SiteSettings,
+  UserProfile,
+} from '../types/advocacy';
 
 export const ADVOCATE_NAME = "[Client's Name]";
 export const ADVOCACY_NAME = 'Ugat ng Lakbay';
@@ -13,6 +23,22 @@ export const ASSETS = {
   bantayReforestation: '/src/assets/images/bantay_reforestation_site_1797655222972.jpg',
   coastalDebrisBefore: '/src/assets/images/coastal_debris_before_1797655222382.jpg',
 } as const;
+
+export const INITIAL_SITE_SETTINGS: SiteSettings = {
+  appName: ADVOCACY_NAME,
+  tagline: ADVOCACY_TAGLINE,
+  heroHeadline: 'Every step leaves a root. Every root builds a future.',
+  heroSubtext:
+    'Turning every community journey into cleaner shorelines, thriving mangrove belts, and measurable action across Ilocos Sur.',
+  aboutMission:
+    'Ugat ng Lakbay began with a simple belief: advocacy should be seen in footprints along the tide line and saplings taking hold in the soil—not only in speeches on a stage.',
+  advocateName: ADVOCATE_NAME,
+  facebookUrl: 'https://facebook.com',
+  instagramUrl: 'https://instagram.com',
+  tiktokUrl: 'https://tiktok.com',
+  contactEmail: CONTACT_EMAIL,
+  footerText: 'Ugat ng Lakbay · Ilocos Sur, Philippines.',
+};
 
 export const INITIAL_METRICS: ImpactMetrics = {
   trashKg: 1240,
@@ -65,6 +91,8 @@ export const INITIAL_EVENTS: DriveEvent[] = [
     timeLabel: '6:00 AM – 9:30 AM',
     location: 'Brgy. Salomague Mangrove Estuary',
     municipality: 'Cabugao',
+    latitude: 17.7859,
+    longitude: 120.4173,
     totalSpots: 50,
     spotsTaken: 34,
     imageUrl: ASSETS.cabugaoMangrove,
@@ -72,6 +100,9 @@ export const INITIAL_EVENTS: DriveEvent[] = [
       'Restore protective tidal buffers with local fisherfolk families. We will plant 300 native mangrove propagules and remove tangled marine debris before high tide.',
     assemblyPoint: 'Salomague Barangay Covered Court (5:45 AM briefing)',
     bringItems: 'Reusable water bottle, sun hat, sturdy water shoes, and light snacks',
+    isCompleted: false,
+    trashCollectedKg: 0,
+    seedlingsPlanted: 0,
   },
   {
     id: 'evt-caoayan-cleanup',
@@ -82,6 +113,8 @@ export const INITIAL_EVENTS: DriveEvent[] = [
     timeLabel: '6:30 AM – 9:00 AM',
     location: 'Brgy. Pandan & Fuerte Shoreline',
     municipality: 'Caoayan / Vigan',
+    latitude: 17.5476,
+    longitude: 120.3694,
     totalSpots: 65,
     spotsTaken: 47,
     imageUrl: ASSETS.viganCoastalClean,
@@ -89,6 +122,9 @@ export const INITIAL_EVENTS: DriveEvent[] = [
       'A dawn shoreline sweep and waste audit along the historic Mestizo River outflow connecting Vigan and Caoayan. All collected recyclables are weighed and documented.',
     assemblyPoint: 'Fuerte Coastal Watch Shed',
     bringItems: 'Gardening gloves if available, tumbler, cap, and sunscreen',
+    isCompleted: false,
+    trashCollectedKg: 0,
+    seedlingsPlanted: 0,
   },
   {
     id: 'evt-bantay-reforest',
@@ -99,6 +135,8 @@ export const INITIAL_EVENTS: DriveEvent[] = [
     timeLabel: '5:30 AM – 9:30 AM',
     location: 'Brgy. Ora East Terraced Foothills',
     municipality: 'Bantay',
+    latitude: 17.5931,
+    longitude: 120.4152,
     totalSpots: 45,
     spotsTaken: 26,
     imageUrl: ASSETS.bantayReforestation,
@@ -106,6 +144,9 @@ export const INITIAL_EVENTS: DriveEvent[] = [
       'Plant a living tribute of 250 native narra, molave, and fruit-bearing saplings to cool watershed ridges and prevent seasonal soil runoff above Bantay.',
     assemblyPoint: 'Bantay Municipal Plaza (carpool departs 5:30 AM)',
     bringItems: 'Closed shoes, long sleeves, reusable bottle, and small towel',
+    isCompleted: false,
+    trashCollectedKg: 0,
+    seedlingsPlanted: 0,
   },
   {
     id: 'evt-santiago-coastal',
@@ -116,6 +157,8 @@ export const INITIAL_EVENTS: DriveEvent[] = [
     timeLabel: '6:00 AM – 9:00 AM',
     location: 'Brgy. Sabangan Cove Shoreline',
     municipality: 'Santiago',
+    latitude: 17.2896,
+    longitude: 120.4316,
     totalSpots: 40,
     spotsTaken: 19,
     imageUrl: ASSETS.hero,
@@ -123,6 +166,9 @@ export const INITIAL_EVENTS: DriveEvent[] = [
       'Community shoreline clean-up partnering with youth councils and local boat operators to keep single-use plastics out of Santiago Cove’s coastal waters.',
     assemblyPoint: 'Sabangan Cove Barangay Hall',
     bringItems: 'Sun protection, reusable water bottle, and breathable clothing',
+    isCompleted: false,
+    trashCollectedKg: 0,
+    seedlingsPlanted: 0,
   },
 ];
 
@@ -133,6 +179,8 @@ export const IMPACT_SITES: ImpactSite[] = [
     municipality: 'Caoayan, Ilocos Sur',
     category: 'Coastal Cleanup',
     completedDate: 'December 6, 2026',
+    latitude: 17.5401,
+    longitude: 120.3652,
     summaryMetric: '485 kg collected',
     secondaryMetric: '1.8 km cleared',
     volunteersCount: 92,
@@ -150,6 +198,8 @@ export const IMPACT_SITES: ImpactSite[] = [
     municipality: 'Cabugao, Ilocos Sur',
     category: 'Tree/Mangrove Planting',
     completedDate: 'November 22, 2026',
+    latitude: 17.7812,
+    longitude: 120.4139,
     summaryMetric: '420 seedlings planted',
     secondaryMetric: '88% survival check',
     volunteersCount: 74,
@@ -167,6 +217,8 @@ export const IMPACT_SITES: ImpactSite[] = [
     municipality: 'Bantay, Ilocos Sur',
     category: 'Tree/Mangrove Planting',
     completedDate: 'November 8, 2026',
+    latitude: 17.5968,
+    longitude: 120.4221,
     summaryMetric: '430 saplings planted',
     secondaryMetric: '1.2 ha reforested',
     volunteersCount: 68,
@@ -184,6 +236,8 @@ export const IMPACT_SITES: ImpactSite[] = [
     municipality: 'Santa Catalina, Ilocos Sur',
     category: 'Coastal Cleanup',
     completedDate: 'October 18, 2026',
+    latitude: 17.6044,
+    longitude: 120.3621,
     summaryMetric: '390 kg collected',
     secondaryMetric: '64 sacks sorted',
     volunteersCount: 54,
@@ -194,6 +248,94 @@ export const IMPACT_SITES: ImpactSite[] = [
     beforeTreatment: 'raw',
     story:
       'Following late-monsoon swells, local youth groups joined our rapid sweep to catch river-borne plastics before tidal currents spread them further north.',
+  },
+];
+
+export const INITIAL_USERS: UserProfile[] = [
+  {
+    id: 'user-admin',
+    email: 'advocate@ugatnglakbay.ph',
+    fullName: ADVOCATE_NAME,
+    bio: 'Environmental advocate leading coastal cleanups & mangrove planting drives across Ilocos Sur.',
+    municipality: 'Vigan City',
+    barangay: 'Brgy. Tamag',
+    avatarUrl: ASSETS.advocatePortrait,
+    role: 'admin',
+    totalTrashKg: 215,
+    totalSeedlingsPlanted: 190,
+  },
+  {
+    id: 'user-organizer',
+    email: 'cabugao.host@ugatnglakbay.ph',
+    fullName: 'Marco Villanueva',
+    bio: 'SK youth coordinator and coastal steward in northern Ilocos Sur.',
+    municipality: 'Cabugao',
+    barangay: 'Brgy. Salomague',
+    avatarUrl: null,
+    role: 'organizer',
+    totalTrashKg: 94,
+    totalSeedlingsPlanted: 145,
+  },
+  {
+    id: 'user-volunteer',
+    email: 'volunteer@gmail.com',
+    fullName: 'Clarisse Bautista',
+    bio: 'Weekend volunteer passionate about plastic-free beaches and local mangroves.',
+    municipality: 'Caoayan',
+    barangay: 'Brgy. Puro',
+    avatarUrl: null,
+    role: 'volunteer',
+    totalTrashKg: 42,
+    totalSeedlingsPlanted: 35,
+  },
+];
+
+export const INITIAL_CHAT_ROOMS: ChatRoom[] = INITIAL_EVENTS.map((evt) => ({
+  id: `room-${evt.id}`,
+  eventId: evt.id,
+  name: `${evt.title} — Community Chat`,
+  memberIds: ['user-admin', 'user-organizer'],
+  createdAt: '2026-12-01T08:00:00Z',
+}));
+
+export const INITIAL_CHAT_MESSAGES: ChatMessage[] = [
+  {
+    id: 'msg-1',
+    roomId: 'room-evt-cabugao-mangrove',
+    senderId: 'user-organizer',
+    senderName: 'Marco Villanueva',
+    senderRole: 'organizer',
+    body: 'Good morning everyone! Remember to wear water shoes for the muddy low-tide flats at Salomague. We will bring extra propagules.',
+    createdAt: '2026-12-14T07:15:00Z',
+  },
+  {
+    id: 'msg-2',
+    roomId: 'room-evt-cabugao-mangrove',
+    senderId: 'user-admin',
+    senderName: ADVOCATE_NAME,
+    senderRole: 'admin',
+    body: 'Excited to see you all! Anyone coming from Vigan City plaza who wants to coordinate a carpool at 5:15 AM?',
+    createdAt: '2026-12-14T08:02:00Z',
+  },
+  {
+    id: 'msg-3',
+    roomId: 'room-evt-caoayan-cleanup',
+    senderId: 'user-admin',
+    senderName: ADVOCATE_NAME,
+    senderRole: 'admin',
+    body: 'Sacks, bamboo tongs, and weighing scales are all set at Fuerte Coastal Watch Shed. See you at sunrise!',
+    createdAt: '2026-12-15T06:40:00Z',
+  },
+];
+
+export const INITIAL_NOTIFICATIONS: BroadcastNotification[] = [
+  {
+    id: 'notif-1',
+    title: 'Cabugao Mangrove Planting Confirmed',
+    body: 'Bring reusable water bottles and water shoes. Assembly opens at 5:45 AM at Salomague Covered Court.',
+    sentByName: ADVOCATE_NAME,
+    recipientCount: 326,
+    createdAt: '2026-12-15T08:00:00Z',
   },
 ];
 
