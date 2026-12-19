@@ -75,7 +75,7 @@ export function Footer({ settings, onPartnerClick, onOpenPresentation }: FooterP
                     onClick={onOpenPresentation}
                     className="hover:text-white text-[#D8F3DC] font-medium transition-colors cursor-pointer"
                   >
-                    Judges Presentation &amp; QR
+                    Advocacy Overview
                   </button>
                 </li>
               )}

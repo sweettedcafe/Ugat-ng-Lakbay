@@ -57,6 +57,7 @@ interface JudgesPresentationPageProps {
   events: DriveEvent[];
   communityPostsCount: number;
   treeWateringsCount: number;
+  isAdmin?: boolean;
   onExit: () => void;
   onNotify: (msg: string) => void;
 }
@@ -79,11 +80,18 @@ export function JudgesPresentationPage({
   events,
   communityPostsCount,
   treeWateringsCount,
+  isAdmin = false,
   onExit,
   onNotify,
 }: JudgesPresentationPageProps) {
   const [slideIndex, setSlideIndex] = useState(0);
   const [showNotes, setShowNotes] = useState(false);
+
+  useEffect(() => {
+    if (!isAdmin && showNotes) {
+      setShowNotes(false);
+    }
+  }, [isAdmin, showNotes]);
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [qrUrl, setQrUrl] = useState<string>(getInitialQrUrl);
@@ -257,10 +265,6 @@ export function JudgesPresentationPage({
             <span className="text-sm font-display font-semibold text-[#1B4332] truncate">
               {settings.appName}
             </span>
-            <span className="text-slate-300">·</span>
-            <span className="text-xs font-medium text-slate-500 truncate">
-              Mr. Ilocos Sur Screening
-            </span>
           </div>
         </div>
 
@@ -268,18 +272,20 @@ export function JudgesPresentationPage({
           <span className="text-xs font-semibold text-slate-500 tabular-nums px-2">
             {slideIndex + 1} / {TOTAL_SLIDES}
           </span>
-          <button
-            type="button"
-            onClick={() => setShowNotes((prev) => !prev)}
-            className={`min-h-[38px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
-              showNotes
-                ? 'bg-[#ECFDF3] border-[#1B4332]/25 text-[#1B4332]'
-                : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
-            }`}
-          >
-            <MessageSquareText className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Notes</span>
-          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => setShowNotes((prev) => !prev)}
+              className={`min-h-[38px] px-3 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                showNotes
+                  ? 'bg-[#ECFDF3] border-[#1B4332]/25 text-[#1B4332]'
+                  : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              <MessageSquareText className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Notes</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setQrModalOpen(true)}
@@ -772,8 +778,8 @@ export function JudgesPresentationPage({
         </div>
       </main>
 
-      {/* Optional Rehearsal Speaker Notes Drawer */}
-      {showNotes && (
+      {/* Optional Rehearsal Speaker Notes Drawer (Admin only) */}
+      {isAdmin && showNotes && (
         <div className="px-4 sm:px-8 py-3 bg-[#122E22] text-[#D8F3DC] border-t border-white/10 shrink-0">
           <div className="max-w-5xl mx-auto flex items-start justify-between gap-4">
             <div className="text-xs sm:text-sm leading-relaxed">

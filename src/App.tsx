@@ -442,6 +442,7 @@ export default function App() {
           events={events}
           communityPostsCount={communityPosts.length}
           treeWateringsCount={treeWaterings.length}
+          isAdmin={isAdmin}
           onExit={() => handleNavigate('home', '#top')}
           onNotify={notify}
         />
@@ -548,7 +549,7 @@ export default function App() {
                     className="min-h-[40px] px-4 py-1.5 rounded-xl bg-white hover:bg-[#ECFDF3] border border-[#1B4332]/25 text-[#1B4332] text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
                   >
                     <Presentation className="w-4 h-4 text-[#0F766E]" />
-                    <span>Present &amp; QR</span>
+                    <span>Advocacy Overview</span>
                   </button>
 
                   <button
