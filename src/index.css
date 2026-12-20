@@ -225,3 +225,278 @@
   transform-origin: center;
   animation: fruitGlow 3s ease-in-out infinite;
 }
+
+/* Kuya Lakbay animated mascot keyframes */
+@keyframes mascotBreathe {
+  0%, 100% { transform: translateY(0px) scaleY(1); }
+  50% { transform: translateY(-2px) scaleY(1.012); }
+}
+
+@keyframes mascotBlink {
+  0%, 44%, 48%, 92%, 96%, 100% { transform: scaleY(1); }
+  46%, 94% { transform: scaleY(0.1); }
+}
+
+@keyframes mascotWaveArm {
+  0%, 100% { transform: rotate(-16deg); }
+  50% { transform: rotate(18deg); }
+}
+
+@keyframes mascotWalkLegA {
+  0%, 100% { transform: rotate(-14deg); }
+  50% { transform: rotate(14deg); }
+}
+
+@keyframes mascotWalkLegB {
+  0%, 100% { transform: rotate(14deg); }
+  50% { transform: rotate(-14deg); }
+}
+
+@keyframes mascotWalkArmA {
+  0%, 100% { transform: rotate(16deg); }
+  50% { transform: rotate(-16deg); }
+}
+
+@keyframes mascotWalkArmB {
+  0%, 100% { transform: rotate(-16deg); }
+  50% { transform: rotate(16deg); }
+}
+
+@keyframes mascotWalkBounce {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-2.5px); }
+}
+
+@keyframes mascotDipBody {
+  0%, 100% { transform: rotate(0deg); }
+  45%, 60% { transform: rotate(6deg); }
+}
+
+@keyframes mascotTrowelDig {
+  0%, 100% { transform: rotate(-8deg); }
+  45% { transform: rotate(16deg); }
+  75% { transform: rotate(-2deg); }
+}
+
+@keyframes mascotSeedlingPop {
+  0%, 25% { transform: scaleY(0.75) scaleX(0.9); opacity: 0.85; }
+  60%, 85% { transform: scaleY(1.08) scaleX(1.04); opacity: 1; }
+  100% { transform: scaleY(0.96) scaleX(0.98); opacity: 0.96; }
+}
+
+@keyframes mascotSoilPuff {
+  0% { opacity: 0; transform: translate(0, 0) scale(0.5); }
+  35% { opacity: 0.9; }
+  100% { opacity: 0; transform: translate(var(--puff-x, 8px), -14px) scale(1.15); }
+}
+
+@keyframes mascotWaterPour {
+  0%, 100% { transform: rotate(-6deg); }
+  35%, 75% { transform: rotate(12deg); }
+}
+
+@keyframes mascotDroplet {
+  0% { opacity: 0; transform: translate(0, 0) scale(0.7); }
+  20% { opacity: 1; }
+  85% { opacity: 0.95; transform: translate(8px, 24px) scale(1); }
+  100% { opacity: 0; transform: translate(11px, 30px) scale(0.4); }
+}
+
+@keyframes mascotPickerGrab {
+  0%, 100% { transform: rotate(-8deg); }
+  45%, 62% { transform: rotate(14deg); }
+}
+
+@keyframes mascotTrashLift {
+  0%, 30% { transform: translate(0px, 0px) rotate(0deg); opacity: 1; }
+  68% { transform: translate(-18px, -18px) rotate(-25deg); opacity: 1; }
+  88%, 100% { transform: translate(-22px, -4px) rotate(12deg); opacity: 0; }
+}
+
+@keyframes mascotSweepBroom {
+  0%, 100% { transform: rotate(-12deg); }
+  50% { transform: rotate(13deg); }
+}
+
+@keyframes mascotLeafSwirl {
+  0% { opacity: 0; transform: translate(0, 0) rotate(0deg); }
+  25% { opacity: 0.95; }
+  100% { opacity: 0; transform: translate(16px, -16px) rotate(120deg); }
+}
+
+@keyframes mascotRecycleLift {
+  0%, 100% { transform: rotate(-4deg); }
+  50% { transform: rotate(5deg); }
+}
+
+@keyframes mascotFloatUp {
+  0% { opacity: 0; transform: translateY(4px) scale(0.6); }
+  35% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-20px) scale(1.05); }
+}
+
+@keyframes mascotChatPop {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* Upper body pivots strictly around waist center (83, 123) */
+.mascot-breathe {
+  transform-box: view-box;
+  transform-origin: 83px 123px;
+  animation: mascotBreathe 3.2s ease-in-out infinite;
+}
+
+.mascot-walk-bounce {
+  transform-box: view-box;
+  transform-origin: 83px 123px;
+  animation: mascotWalkBounce 0.42s ease-in-out infinite;
+}
+
+.mascot-dip-body {
+  transform-box: view-box;
+  transform-origin: 83px 123px;
+  animation: mascotDipBody 1.7s ease-in-out infinite;
+}
+
+/* Eyes blink strictly around eye center line (83, 45.5) */
+.mascot-blink {
+  transform-box: view-box;
+  transform-origin: 83px 45.5px;
+  animation: mascotBlink 5.4s ease-in-out infinite;
+}
+
+/* Legs pivot strictly around exact hip sockets */
+.mascot-walk-leg-a {
+  transform-box: view-box;
+  transform-origin: 74px 120px;
+  animation: mascotWalkLegA 0.42s ease-in-out infinite;
+}
+
+.mascot-walk-leg-b {
+  transform-box: view-box;
+  transform-origin: 92px 120px;
+  animation: mascotWalkLegB 0.42s ease-in-out infinite;
+}
+
+/* Left arm pivots strictly around left shoulder socket (64, 82) */
+.mascot-walk-arm-a {
+  transform-box: view-box;
+  transform-origin: 64px 82px;
+  animation: mascotWalkArmA 0.42s ease-in-out infinite;
+}
+
+/* Right arm & every action prop pivot strictly around right shoulder socket (101, 82) */
+.mascot-walk-arm-b {
+  transform-box: view-box;
+  transform-origin: 101px 82px;
+  animation: mascotWalkArmB 0.42s ease-in-out infinite;
+}
+
+.mascot-wave-arm {
+  transform-box: view-box;
+  transform-origin: 101px 82px;
+  animation: mascotWaveArm 0.95s ease-in-out infinite;
+}
+
+.mascot-trowel-dig {
+  transform-box: view-box;
+  transform-origin: 101px 82px;
+  animation: mascotTrowelDig 1.7s ease-in-out infinite;
+}
+
+.mascot-water-pour {
+  transform-box: view-box;
+  transform-origin: 101px 82px;
+  animation: mascotWaterPour 2.1s ease-in-out infinite;
+}
+
+.mascot-picker-grab {
+  transform-box: view-box;
+  transform-origin: 101px 82px;
+  animation: mascotPickerGrab 1.85s ease-in-out infinite;
+}
+
+.mascot-sweep-broom {
+  transform-box: view-box;
+  transform-origin: 101px 82px;
+  animation: mascotSweepBroom 0.95s ease-in-out infinite;
+}
+
+.mascot-recycle-lift {
+  transform-box: view-box;
+  transform-origin: 101px 82px;
+  animation: mascotRecycleLift 1.8s ease-in-out infinite;
+}
+
+/* Environmental ground effects */
+.mascot-seedling-pop {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: mascotSeedlingPop 2.4s ease-in-out infinite;
+}
+
+.mascot-soil-puff {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mascotSoilPuff 1.5s ease-out infinite;
+}
+
+.mascot-droplet {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mascotDroplet 1.05s ease-in infinite;
+}
+
+.mascot-trash-lift {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mascotTrashLift 1.85s ease-in-out infinite;
+}
+
+.mascot-leaf-swirl {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mascotLeafSwirl 1.4s ease-out infinite;
+}
+
+.mascot-float-up {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mascotFloatUp 1.7s ease-out infinite;
+}
+
+.animate-mascot-chat {
+  animation: mascotChatPop 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mascot-breathe,
+  .mascot-blink,
+  .mascot-walk-bounce,
+  .mascot-dip-body,
+  .mascot-walk-leg-a,
+  .mascot-walk-leg-b,
+  .mascot-walk-arm-a,
+  .mascot-walk-arm-b,
+  .mascot-wave-arm,
+  .mascot-trowel-dig,
+  .mascot-water-pour,
+  .mascot-picker-grab,
+  .mascot-sweep-broom,
+  .mascot-recycle-lift,
+  .mascot-seedling-pop,
+  .mascot-soil-puff,
+  .mascot-droplet,
+  .mascot-trash-lift,
+  .mascot-leaf-swirl,
+  .mascot-float-up {
+    animation: none;
+  }
+}

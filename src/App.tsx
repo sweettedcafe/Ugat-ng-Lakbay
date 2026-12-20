@@ -11,6 +11,7 @@ import { HeroSection } from './components/HeroSection';
 import { IlocosSurMapSection } from './components/IlocosSurMapSection';
 import { ImpactDashboard } from './components/ImpactDashboard';
 import { ImpactSitesSection } from './components/ImpactSitesSection';
+import { MascotGuide } from './components/MascotGuide';
 import { Navbar, AppPage } from './components/Navbar';
 import { OrganizerManagerModal } from './components/OrganizerManagerModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
@@ -434,6 +435,33 @@ export default function App() {
     [activePage, handleNavigate]
   );
 
+  const mascotAppContext = useMemo(
+    () => ({
+      appName: siteSettings.appName,
+      tagline: siteSettings.tagline,
+      contactEmail: siteSettings.contactEmail,
+      currentPage: activePage,
+      totalTrashKg: metrics.trashKg,
+      totalSeedlingsPlanted: metrics.seedlingsPlanted,
+      totalVolunteers: metrics.activeVolunteers,
+      completedDrives: metrics.drivesCompleted,
+      upcomingEventsCount: events.filter((evt) => !evt.isCompleted).length,
+      communityPostsCount: communityPosts.length,
+      upcomingEvents: events
+        .filter((evt) => !evt.isCompleted)
+        .slice(0, 6)
+        .map((evt) => ({
+          title: evt.title,
+          dateLabel: evt.dateLabel,
+          municipality: evt.municipality,
+          driveType: evt.category,
+          spotsLeft: Math.max(0, evt.totalSpots - evt.spotsTaken),
+          isCompleted: Boolean(evt.isCompleted),
+        })),
+    }),
+    [siteSettings, activePage, metrics, events, communityPosts.length]
+  );
+
   const activeBanner = liveAlert ?? (unreadNotificationsCount > 0 ? notifications[0] : null);
   const isAdmin = currentUser?.role === 'admin';
 
@@ -783,6 +811,8 @@ export default function App() {
         onViewAllPosts={handleViewAllPostsByAuthor}
         onNotify={notify}
       />
+
+      <MascotGuide appContext={mascotAppContext} />
 
       <OfflineIndicator />
 
