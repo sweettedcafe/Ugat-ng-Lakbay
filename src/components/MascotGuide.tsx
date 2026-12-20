@@ -10,9 +10,12 @@ import {
 import {
   buildVerifiedGuideAnswer,
   detectSuggestedAction,
+  EMPTY_MASCOT_MEMORY,
   MASCOT_LANGUAGE_OPTIONS,
   MASCOT_SAMPLE_QUESTIONS,
   MascotLanguage,
+  MascotMemory,
+  updateMascotMemoryFromUserMessage,
 } from '../data/mascotKnowledge';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import {
@@ -29,6 +32,7 @@ import { KuyaLakbayCharacter } from './KuyaLakbayCharacter';
 const STORAGE_OUTFIT_KEY = 'ugat_mascot_outfit_v1';
 const STORAGE_MINIMIZED_KEY = 'ugat_mascot_minimized_v1';
 const STORAGE_AUTOROAM_KEY = 'ugat_mascot_autoroam_v1';
+const STORAGE_MEMORY_KEY = 'ugat_mascot_memory_v1';
 
 interface MascotGuideProps {
   appContext: Omit<MascotAppContext, 'outfit'>;
@@ -53,14 +57,48 @@ function formatTimeNow(): string {
   return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-function createGreetingMessage(_appName: string): MascotChatMessage {
+function readStoredMemory(): MascotMemory {
+  if (typeof window === 'undefined') return EMPTY_MASCOT_MEMORY;
+  try {
+    const raw = window.localStorage.getItem(STORAGE_MEMORY_KEY);
+    if (!raw) return EMPTY_MASCOT_MEMORY;
+    const parsed = JSON.parse(raw) as Partial<MascotMemory>;
+    const learnedTerms: Record<string, string> = {};
+    if (parsed.learnedTerms && typeof parsed.learnedTerms === 'object') {
+      for (const [k, v] of Object.entries(parsed.learnedTerms).slice(0, 40)) {
+        if (typeof k === 'string' && typeof v === 'string' && k.trim() && v.trim()) {
+          learnedTerms[k.trim().slice(0, 40)] = v.trim().slice(0, 100);
+        }
+      }
+    }
+    const userName =
+      typeof parsed.userName === 'string' && parsed.userName.trim()
+        ? parsed.userName.trim().slice(0, 24)
+        : undefined;
+    const preferredLanguage =
+      parsed.preferredLanguage === 'en' ||
+      parsed.preferredLanguage === 'tl' ||
+      parsed.preferredLanguage === 'ilo'
+        ? parsed.preferredLanguage
+        : undefined;
+    return { userName, preferredLanguage, learnedTerms };
+  } catch {
+    return EMPTY_MASCOT_MEMORY;
+  }
+}
+
+function createGreetingMessage(_appName: string, memory?: MascotMemory): MascotChatMessage {
+  const name = memory?.userName;
+  const greeting = name
+    ? `Hey ${name}! Welcome back — komusta ka today?`
+    : `Hey! Naimbag nga aldaw! I'm ${MASCOT_NAME} — how are you doing today?`;
   return {
     id: 'greeting-init',
     role: 'assistant',
     source: 'guide',
     suggestedAction: 'wave',
     timestamp: formatTimeNow(),
-    text: `Hey! Naimbag nga aldaw! I'm ${MASCOT_NAME} — how are you doing today?`,
+    text: greeting,
   };
 }
 
@@ -83,8 +121,9 @@ export function MascotGuide({ appContext }: MascotGuideProps) {
   );
   const [showHintLabel, setShowHintLabel] = useState(false);
 
+  const [memory, setMemory] = useState<MascotMemory>(readStoredMemory);
   const [messages, setMessages] = useState<MascotChatMessage[]>(() => [
-    createGreetingMessage(appContext.appName),
+    createGreetingMessage(appContext.appName, readStoredMemory()),
   ]);
   const [inputValue, setInputValue] = useState('');
   const [sending, setSending] = useState(false);
@@ -122,6 +161,14 @@ export function MascotGuide({ appContext }: MascotGuideProps) {
   useEffect(() => {
     window.localStorage.setItem(STORAGE_AUTOROAM_KEY, String(autoRoam));
   }, [autoRoam]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_MEMORY_KEY, JSON.stringify(memory));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [memory]);
 
   // Responsive travel distance so Kuya Lakbay stays comfortably inside the corner
   useEffect(() => {
@@ -254,6 +301,15 @@ export function MascotGuide({ appContext }: MascotGuideProps) {
         .slice(-6)
         .map((m) => ({ role: m.role, text: m.text }));
 
+      const lastAssistantText =
+        [...messages].reverse().find((m) => m.role === 'assistant')?.text ?? '';
+      const { nextMemory } = updateMascotMemoryFromUserMessage(
+        memory,
+        userMsg.text,
+        lastAssistantText
+      );
+      setMemory(nextMemory);
+
       setMessages((prev) => [...prev, userMsg]);
       setInputValue('');
       setSending(true);
@@ -267,6 +323,7 @@ export function MascotGuide({ appContext }: MascotGuideProps) {
               message: userMsg.text,
               history: historyForServer,
               appContext: fullContext,
+              memory: nextMemory,
             },
           });
 
@@ -302,8 +359,13 @@ export function MascotGuide({ appContext }: MascotGuideProps) {
           }
         }
 
-        // Instant multilingual App Guide fallback powered by live in-app data + conversation history
-        const guide = buildVerifiedGuideAnswer(userMsg.text, fullContext, historyForServer);
+        // Instant multilingual App Guide fallback powered by live in-app data + fuzzy Ilocano + learned memory
+        const guide = buildVerifiedGuideAnswer(
+          userMsg.text,
+          fullContext,
+          historyForServer,
+          memory
+        );
         setMessages((prev) => [
           ...prev,
           {
@@ -317,7 +379,12 @@ export function MascotGuide({ appContext }: MascotGuideProps) {
         ]);
         triggerAction(guide.action);
       } catch {
-        const guide = buildVerifiedGuideAnswer(userMsg.text, fullContext, historyForServer);
+        const guide = buildVerifiedGuideAnswer(
+          userMsg.text,
+          fullContext,
+          historyForServer,
+          memory
+        );
         setMessages((prev) => [
           ...prev,
           {
@@ -334,7 +401,7 @@ export function MascotGuide({ appContext }: MascotGuideProps) {
         setSending(false);
       }
     },
-    [sending, messages, fullContext, triggerAction]
+    [sending, messages, fullContext, memory, triggerAction]
   );
 
   const handleSubmit = (e: FormEvent) => {
