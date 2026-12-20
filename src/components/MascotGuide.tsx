@@ -53,14 +53,14 @@ function formatTimeNow(): string {
   return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-function createGreetingMessage(appName: string): MascotChatMessage {
+function createGreetingMessage(_appName: string): MascotChatMessage {
   return {
     id: 'greeting-init',
     role: 'assistant',
     source: 'guide',
     suggestedAction: 'wave',
     timestamp: formatTimeNow(),
-    text: `Naimbag nga aldaw! Kumusta? I'm ${MASCOT_NAME}, your friendly guide for ${appName}. Talk to me anytime in English, Tagalog, or Ilocano — pick a sample question below or type your own!`,
+    text: `Hey! Naimbag nga aldaw! I'm ${MASCOT_NAME} — how are you doing today?`,
   };
 }
 
@@ -250,7 +250,7 @@ export function MascotGuide({ appContext }: MascotGuideProps) {
       };
 
       const historyForServer = messages
-        .filter((m) => m.id !== 'greeting-init' && m.source !== 'notice')
+        .filter((m) => m.source !== 'notice')
         .slice(-6)
         .map((m) => ({ role: m.role, text: m.text }));
 
@@ -302,8 +302,8 @@ export function MascotGuide({ appContext }: MascotGuideProps) {
           }
         }
 
-        // Instant multilingual App Guide fallback powered by live in-app data
-        const guide = buildVerifiedGuideAnswer(userMsg.text, fullContext);
+        // Instant multilingual App Guide fallback powered by live in-app data + conversation history
+        const guide = buildVerifiedGuideAnswer(userMsg.text, fullContext, historyForServer);
         setMessages((prev) => [
           ...prev,
           {
@@ -317,7 +317,7 @@ export function MascotGuide({ appContext }: MascotGuideProps) {
         ]);
         triggerAction(guide.action);
       } catch {
-        const guide = buildVerifiedGuideAnswer(userMsg.text, fullContext);
+        const guide = buildVerifiedGuideAnswer(userMsg.text, fullContext, historyForServer);
         setMessages((prev) => [
           ...prev,
           {
