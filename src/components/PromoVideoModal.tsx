@@ -20,10 +20,47 @@ import { ImpactMetrics, SiteSettings } from '../types/advocacy';
 import { MASCOT_OUTFITS, MascotOutfit } from '../types/mascot';
 import { supabase } from '../lib/supabase';
 import {
+  computeLipSyncEnvelope,
   drawKuyaLakbayOnCanvas,
   drawUgatLogoEmblem,
   drawWateringStream,
 } from './kuyaLakbayCanvas';
+
+const KUYA_BUNDLED_AUDIO_URL = '/assets/aistudio/UgatngLakbayrecorder2_94e5000a.mp3';
+/** Exact scene end timestamps (in seconds) measured from silence gaps in UgatngLakbayrecorder2_94e5000a.mp3 */
+const KUYA_BUNDLED_SCENE_DURS = [15.03, 14.45, 15.55, 12.64, 12.41, 14.62]; // sum = 84.70s (audio = 83.80s + 0.9s warm close)
+
+interface TimedCaptionCue {
+  start: number;
+  end: number;
+  text: string;
+}
+
+/** Phrase-by-phrase captions locked to the exact silence gaps in the user's recording */
+const KUYA_BUNDLED_CAPTIONS: TimedCaptionCue[] = [
+  { start: 0.0, end: 3.5, text: 'Naimbag nga aldaw!' },
+  { start: 3.5, end: 10.1, text: 'Kakabsat iti Ilocos Sur! I am Kuya Lakbay — inviting every youth, family, and barangay to sign up for Ugat ng Lakbay' },
+  { start: 10.1, end: 15.03, text: 'our very own app built to protect our shores, rivers, and mountains together.' },
+  { start: 15.03, end: 18.8, text: 'Why should you join? Because one cleanup is only a start —' },
+  { start: 18.8, end: 21.75, text: 'real change happens when we keep going together.' },
+  { start: 21.75, end: 29.48, text: 'With this app, every kilogram of trash and every seedling planted is weighed, photographed, and counted live for everyone to see.' },
+  { start: 29.48, end: 32.3, text: 'And how do you sign up? Nalaka laeng!' },
+  { start: 32.3, end: 35.3, text: 'Step 1: Open the app and sign in with Google.' },
+  { start: 35.3, end: 40.5, text: 'Step 2: Pick a cleanup or planting drive near your barangay and tap RSVP.' },
+  { start: 40.5, end: 45.03, text: 'Step 3: Unlock your Volunteer Badge and join your team’s live group chat!' },
+  { start: 45.03, end: 48.75, text: 'Watch our Ilocos Sur impact climb live after every drive!' },
+  { start: 48.75, end: 57.67, text: 'Share your stories in our eco-only Community Feed — while your data stays private under RA 10173 and your photos stay protected.' },
+  { start: 57.67, end: 60.28, text: 'Maysa a bukel, maysa a namnama!' },
+  { start: 60.28, end: 67.34, text: 'Every drive you join grows your own Living Tree from seed to fruiting tree — watered by you and fellow volunteers.' },
+  { start: 67.34, end: 70.08, text: 'You can even install the app right on your phone!' },
+  { start: 70.08, end: 73.13, text: 'Umay kayon, Ilocos Sur — agkaykaysa tayo!' },
+  { start: 73.13, end: 75.18, text: 'Let’s water the future together.' },
+  { start: 75.18, end: 79.1, text: 'Scan the code on screen, sign up today, and share this with your friends.' },
+  { start: 79.1, end: 80.54, text: 'Agyamanak unay!' },
+  { start: 80.54, end: 84.7, text: 'Ugat ng Lakbay — every step leaves a root.' },
+];
+
+const LIP_SYNC_FPS = 60;
 
 import heroImgSrc from '../assets/images/hero_ilocos_mangrove_1797655220613.jpg';
 import cabugaoImgSrc from '../assets/images/cabugao_mangrove_site_1797655221338.jpg';
@@ -711,6 +748,7 @@ export function PromoVideoModal({
   const [aiBuffersByVoice, setAiBuffersByVoice] = useState<Partial<Record<string, AudioBuffer[]>>>({});
   const [customVoiceBuffer, setCustomVoiceBuffer] = useState<AudioBuffer | null>(null);
   const [customVoiceName, setCustomVoiceName] = useState<string>('');
+  const [isBundledRecording, setIsBundledRecording] = useState<boolean>(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [recordedUrl, setRecordedUrl] = useState<string | null>(null);
   const [recordedExt, setRecordedExt] = useState<'webm' | 'mp4'>('webm');
@@ -729,6 +767,9 @@ export function PromoVideoModal({
   const speechFinishedRef = useRef<boolean>(true);
   const playStartWallRef = useRef<number>(0);
   const isPlayingOrRecordingRef = useRef<boolean>(false);
+  const customEnvelopeRef = useRef<Float32Array | null>(null);
+  const aiEnvelopesRef = useRef<Array<Float32Array | null>>([]);
+  const bundledLoadedAttemptedRef = useRef<boolean>(false);
 
   useEffect(() => {
     setLocalQrUrl(qrUrl);
@@ -750,22 +791,32 @@ export function PromoVideoModal({
   const activeAiBuffers = aiBuffersByVoice[voiceCacheKey];
   const hasEmbeddedVoice = Boolean(activeAiBuffers?.length === scenes.length || customVoiceBuffer);
 
-  // Generous dynamic timing so EVERY word finishes naturally with breathing pauses!
+  // Exact beat-locked timing for the user's Kuya Lakbay recording; proportional sync for any other upload!
   const sceneTimeline = useMemo(() => {
     let cursor = 0;
+    const isExactBundledKuya =
+      edition === 'kuya' &&
+      customVoiceBuffer &&
+      (isBundledRecording || Math.abs(customVoiceBuffer.duration - 83.8) < 1.5);
+
+    const totalWords = scenes.reduce((sum, s) => sum + countWords(s.voiceover), 0) || 1;
+    const customTotal = customVoiceBuffer ? customVoiceBuffer.duration + 0.85 : 0;
+
     return scenes.map((scene, idx) => {
       const aiDur = activeAiBuffers?.[idx]?.duration;
       const estimatedSpeechDur = countWords(scene.voiceover) / 2.0 + 0.6;
       const duration = aiDur
         ? Math.max(5.5, SPEECH_LEAD_IN + aiDur + SPEECH_TAIL_PAD)
+        : isExactBundledKuya && idx < KUYA_BUNDLED_SCENE_DURS.length
+        ? KUYA_BUNDLED_SCENE_DURS[idx]
         : customVoiceBuffer
-        ? Math.max(scene.minDuration, customVoiceBuffer.duration / scenes.length)
+        ? Math.max(4.0, (countWords(scene.voiceover) / totalWords) * customTotal)
         : Math.max(scene.minDuration, SPEECH_LEAD_IN + estimatedSpeechDur + 1.2);
       const start = cursor;
       cursor += duration;
       return { ...scene, idx, start, duration, end: cursor };
     });
-  }, [scenes, activeAiBuffers, customVoiceBuffer]);
+  }, [scenes, activeAiBuffers, customVoiceBuffer, edition, isBundledRecording]);
 
   const totalDuration = sceneTimeline[sceneTimeline.length - 1]?.end ?? 68;
 
@@ -840,6 +891,44 @@ export function PromoVideoModal({
     };
   }, [isOpen]);
 
+  // Auto-load the user's Kuya Lakbay voice recording so it plays & exports perfectly synced right away!
+  useEffect(() => {
+    if (!isOpen || edition !== 'kuya' || bundledLoadedAttemptedRef.current || customVoiceBuffer) {
+      return;
+    }
+    bundledLoadedAttemptedRef.current = true;
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch(KUYA_BUNDLED_AUDIO_URL);
+        if (!res.ok) return;
+        const arr = await res.arrayBuffer();
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+        const ctx =
+          audioCtxRef.current && audioCtxRef.current.state !== 'closed'
+            ? audioCtxRef.current
+            : new AudioCtx();
+        audioCtxRef.current = ctx;
+        const decoded = await ctx.decodeAudioData(arr.slice(0));
+        if (cancelled) return;
+        customEnvelopeRef.current = computeLipSyncEnvelope(decoded, LIP_SYNC_FPS);
+        setCustomVoiceBuffer(decoded);
+        setCustomVoiceName('Kuya Lakbay Recording (Synced)');
+        setIsBundledRecording(true);
+        setVoiceNotice(
+          `Your Kuya Lakbay recording (${decoded.duration.toFixed(1)}s) is loaded and synced word-by-word with lip movement and actions!`
+        );
+      } catch {
+        // Leave preview functional if bundled file isn't reachable
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, edition, customVoiceBuffer]);
+
   useEffect(() => {
     if (!isOpen) return;
     const offscreen = document.createElement('canvas');
@@ -901,10 +990,19 @@ export function PromoVideoModal({
       const easeOut = 1 - Math.pow(1 - Math.min(1, localT / 0.65), 3);
 
       // ─── 1. MEASURE SUBTITLE BOX FIRST (GUARANTEES ZERO OVERLAP) ─────
+      const usingExactBundledCues =
+        edition === 'kuya' &&
+        Boolean(customVoiceBuffer) &&
+        (isBundledRecording || Math.abs((customVoiceBuffer?.duration ?? 0) - 83.8) < 1.5);
+      const activeCaptionText = usingExactBundledCues
+        ? KUYA_BUNDLED_CAPTIONS.find((c) => clampedT >= c.start && clampedT < c.end)?.text ??
+          current.voiceover
+        : current.voiceover;
+
       const capFontSize = portrait ? 21 : 19;
       ctx.font = `600 ${capFontSize}px system-ui, -apple-system, sans-serif`;
       const capMaxW = portrait ? w * 0.84 : w * 0.72;
-      const capLines = wrapTextLines(ctx, current.voiceover, capMaxW);
+      const capLines = wrapTextLines(ctx, activeCaptionText, capMaxW);
       const capLineH = portrait ? 29 : 26;
       const capPadY = portrait ? 13 : 11;
       const capPadX = portrait ? 22 : 24;
@@ -926,7 +1024,24 @@ export function PromoVideoModal({
 
       ctx.clearRect(0, 0, w, h);
 
-      // Lip-sync speaking state (natural animated mouth while speaking)
+      // Real audio-driven lip-sync level (0..1) sampled directly from the decoded waveform!
+      let kuyaMouthLevel: number | undefined;
+      if (isPlayingOrRecordingRef.current) {
+        if (customVoiceBuffer && customEnvelopeRef.current) {
+          const envIdx = Math.floor(clampedT * LIP_SYNC_FPS);
+          kuyaMouthLevel =
+            envIdx >= 0 && envIdx < customEnvelopeRef.current.length
+              ? customEnvelopeRef.current[envIdx]
+              : 0;
+        } else if (activeAiBuffers?.[current.idx] && aiEnvelopesRef.current[current.idx]) {
+          const env = aiEnvelopesRef.current[current.idx]!;
+          const relT = localT - SPEECH_LEAD_IN;
+          const envIdx = Math.floor(relT * LIP_SYNC_FPS);
+          kuyaMouthLevel = envIdx >= 0 && envIdx < env.length ? env[envIdx] : 0;
+        }
+      }
+
+      // Lip-sync speaking state (fallback when using browser speech synthesis preview)
       const isKuyaSpeaking =
         isPlayingOrRecordingRef.current &&
         ((hasEmbeddedVoice && localT >= SPEECH_LEAD_IN && localT <= current.duration - SPEECH_TAIL_PAD * 0.75) ||
@@ -1008,6 +1123,7 @@ export function PromoVideoModal({
             action: 'wave',
             time: clampedT,
             isSpeaking: isKuyaSpeaking,
+            mouthLevel: kuyaMouthLevel,
           });
         } else {
           // Landscape 2-column: Left Copy | Right Kuya Lakbay
@@ -1071,6 +1187,7 @@ export function PromoVideoModal({
             action: 'wave',
             time: clampedT,
             isSpeaking: isKuyaSpeaking,
+            mouthLevel: kuyaMouthLevel,
           });
         }
       }
@@ -1115,6 +1232,10 @@ export function PromoVideoModal({
         ctx.fillStyle = '#FFFFFF';
         ctx.fillText('AFTER', w - sidePad - badgeW / 2, badgeY + badgeH / 2);
 
+        // Action matches spoken phrase: explain ("Why join?") → pick trash → plant seedling!
+        const whyAction: 'wave' | 'cleanup' | 'plant' =
+          p < 0.45 ? 'wave' : p < 0.72 ? 'cleanup' : 'plant';
+
         if (portrait) {
           const titleFit = fitWrappedFont(
             ctx,
@@ -1135,9 +1256,10 @@ export function PromoVideoModal({
             baseY: kBaseY,
             scale: kScale,
             outfit: kuyaOutfit,
-            action: 'cleanup',
+            action: whyAction,
             time: clampedT,
             isSpeaking: isKuyaSpeaking,
+            mouthLevel: kuyaMouthLevel,
           });
 
           const textY = Math.max(badgeY + badgeH + 34, kBaseY - 175 * kScale - titleFit.lines.length * tLH - 52);
@@ -1181,9 +1303,10 @@ export function PromoVideoModal({
             baseY: safeBottom - 12,
             scale: kScale,
             outfit: kuyaOutfit,
-            action: 'cleanup',
+            action: whyAction,
             time: clampedT,
             isSpeaking: isKuyaSpeaking,
+            mouthLevel: kuyaMouthLevel,
           });
         }
       }
@@ -1203,6 +1326,11 @@ export function PromoVideoModal({
           { num: '2', title: 'Pick a Drive & RSVP', sub: 'Choose a barangay cleanup or planting' },
           { num: '3', title: 'Badge & Group Chat', sub: 'Get your Volunteer Badge & crew chat' },
         ];
+
+        // Highlight each step card & switch Kuya's action right when he speaks it!
+        const activeStepIdx = p < 0.19 ? -1 : p < 0.37 ? 0 : p < 0.71 ? 1 : 2;
+        const howAction: 'wave' | 'sweep' | 'plant' =
+          activeStepIdx === 1 ? 'sweep' : activeStepIdx === 2 ? 'wave' : 'wave';
 
         if (portrait) {
           let cursorY = safeTop + 8;
@@ -1235,19 +1363,22 @@ export function PromoVideoModal({
           const cardH = Math.max(82, Math.min(112, (cardsAvail - cardGap * 2) / 3));
 
           steps.forEach((st, idx) => {
-            const slideIn = Math.max(0, Math.min(1, (localT - idx * 0.35) / 0.5));
-            const easeCard = 1 - Math.pow(1 - slideIn, 3);
+            const isHighlighted = activeStepIdx === idx;
+            const slideStart = idx === 0 ? 0.16 : idx === 1 ? 0.34 : 0.68;
+            const slideIn = Math.max(0.28, Math.min(1, (p - slideStart) / 0.12 + 0.28));
             const cy = cursorY + idx * (cardH + cardGap);
             ctx.save();
-            ctx.globalAlpha = easeCard;
-            ctx.translate(0, (1 - easeCard) * 18);
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
+            ctx.globalAlpha = slideIn;
+            ctx.fillStyle = isHighlighted ? '#ECFDF3' : 'rgba(255, 255, 255, 0.94)';
+            ctx.strokeStyle = isHighlighted ? '#5EEAD4' : 'transparent';
+            ctx.lineWidth = isHighlighted ? 3.5 : 0;
             drawRoundedRect(ctx, sidePad, cy, contentW, cardH, 20);
             ctx.fill();
+            if (isHighlighted) ctx.stroke();
 
-            ctx.fillStyle = idx === 1 ? '#0F766E' : '#1B4332';
+            ctx.fillStyle = isHighlighted ? '#0F766E' : '#1B4332';
             ctx.beginPath();
-            ctx.arc(sidePad + 36, cy + cardH / 2, 20, 0, Math.PI * 2);
+            ctx.arc(sidePad + 36, cy + cardH / 2, isHighlighted ? 22 : 19, 0, Math.PI * 2);
             ctx.fill();
             ctx.fillStyle = '#FFFFFF';
             ctx.textAlign = 'center';
@@ -1271,9 +1402,10 @@ export function PromoVideoModal({
             baseY: safeBottom - 8,
             scale: kScale,
             outfit: kuyaOutfit,
-            action: 'sweep',
+            action: howAction,
             time: clampedT,
             isSpeaking: isKuyaSpeaking,
+            mouthLevel: kuyaMouthLevel,
           });
         } else {
           // Landscape: Steps on left | Kuya Lakbay on right
@@ -1297,19 +1429,22 @@ export function PromoVideoModal({
           const cardGap = 14;
           const cardH = Math.min(92, (safeBottom - ly - 10 - cardGap * 2) / 3);
           steps.forEach((st, idx) => {
-            const slideIn = Math.max(0, Math.min(1, (localT - idx * 0.35) / 0.5));
-            const easeCard = 1 - Math.pow(1 - slideIn, 3);
+            const isHighlighted = activeStepIdx === idx;
+            const slideStart = idx === 0 ? 0.16 : idx === 1 ? 0.34 : 0.68;
+            const slideIn = Math.max(0.28, Math.min(1, (p - slideStart) / 0.12 + 0.28));
             const cy = ly + idx * (cardH + cardGap);
             ctx.save();
-            ctx.globalAlpha = easeCard;
-            ctx.translate((1 - easeCard) * -18, 0);
-            ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
+            ctx.globalAlpha = slideIn;
+            ctx.fillStyle = isHighlighted ? '#ECFDF3' : 'rgba(255, 255, 255, 0.94)';
+            ctx.strokeStyle = isHighlighted ? '#5EEAD4' : 'transparent';
+            ctx.lineWidth = isHighlighted ? 3.5 : 0;
             drawRoundedRect(ctx, sidePad, cy, leftW, cardH, 18);
             ctx.fill();
+            if (isHighlighted) ctx.stroke();
 
-            ctx.fillStyle = idx === 1 ? '#0F766E' : '#1B4332';
+            ctx.fillStyle = isHighlighted ? '#0F766E' : '#1B4332';
             ctx.beginPath();
-            ctx.arc(sidePad + 34, cy + cardH / 2, 18, 0, Math.PI * 2);
+            ctx.arc(sidePad + 34, cy + cardH / 2, isHighlighted ? 20 : 18, 0, Math.PI * 2);
             ctx.fill();
             ctx.fillStyle = '#FFFFFF';
             ctx.textAlign = 'center';
@@ -1333,9 +1468,10 @@ export function PromoVideoModal({
             baseY: safeBottom - 10,
             scale: kScale,
             outfit: kuyaOutfit,
-            action: 'sweep',
+            action: howAction,
             time: clampedT,
             isSpeaking: isKuyaSpeaking,
+            mouthLevel: kuyaMouthLevel,
           });
         }
       }
@@ -1429,16 +1565,29 @@ export function PromoVideoModal({
           const gridBottom = cursorY + cardH * 2 + gap;
           const kAvail = Math.max(150, safeBottom - gridBottom - 10);
           const kScale = Math.min(1.65, kAvail / 160);
+          const impactAction = p < 0.56 ? 'recycle' : 'sweep';
           drawKuyaLakbayOnCanvas({
             ctx,
             cx: w / 2,
             baseY: safeBottom - 8,
             scale: kScale,
             outfit: kuyaOutfit,
-            action: 'recycle',
+            action: impactAction,
             time: clampedT,
             isSpeaking: isKuyaSpeaking,
+            mouthLevel: kuyaMouthLevel,
           });
+          if (p >= 0.56) {
+            ctx.save();
+            ctx.fillStyle = 'rgba(216, 243, 220, 0.94)';
+            drawRoundedRect(ctx, w / 2 - 154, gridBottom + 10, 308, 34, 17);
+            ctx.fill();
+            ctx.fillStyle = '#1B4332';
+            ctx.textAlign = 'center';
+            ctx.font = '700 13px system-ui, sans-serif';
+            ctx.fillText('RA 10173 Private · Protected Photos', w / 2, gridBottom + 27);
+            ctx.restore();
+          }
         } else {
           const leftW = contentW * 0.64;
           const rightX = sidePad + leftW + 24;
@@ -1486,6 +1635,19 @@ export function PromoVideoModal({
             ctx.fillText(st.value, x + cardW / 2, cy + cardH * 0.65);
           });
 
+          const impactAction = p < 0.56 ? 'recycle' : 'sweep';
+          if (p >= 0.56) {
+            const py = ly + cardH * 2 + gap + 18;
+            ctx.save();
+            ctx.fillStyle = 'rgba(216, 243, 220, 0.94)';
+            drawRoundedRect(ctx, sidePad, py, 326, 34, 17);
+            ctx.fill();
+            ctx.fillStyle = '#1B4332';
+            ctx.textAlign = 'center';
+            ctx.font = '700 13px system-ui, sans-serif';
+            ctx.fillText('RA 10173 Private · Protected Photos', sidePad + 163, py + 17);
+            ctx.restore();
+          }
           const kScale = Math.min(2.15, (safeH - 22) / 160, rightW / 155);
           drawKuyaLakbayOnCanvas({
             ctx,
@@ -1493,9 +1655,10 @@ export function PromoVideoModal({
             baseY: safeBottom - 10,
             scale: kScale,
             outfit: kuyaOutfit,
-            action: 'recycle',
+            action: impactAction,
             time: clampedT,
             isSpeaking: isKuyaSpeaking,
+            mouthLevel: kuyaMouthLevel,
           });
         }
       }
@@ -1511,6 +1674,10 @@ export function PromoVideoModal({
         drawParticles(ctx, w, h, clampedT, 0.85);
 
         const treeStageP = Math.min(1, p * 1.15);
+
+        // Action matches spoken phrase: plant seed → water tree → wave ("install on your phone!")
+        const growAction: 'plant' | 'water' | 'wave' =
+          p < 0.48 ? 'plant' : p < 0.78 ? 'water' : 'wave';
 
         if (portrait) {
           let cursorY = safeTop + 10;
@@ -1540,19 +1707,42 @@ export function PromoVideoModal({
           ctx.font = 'italic 500 21px Fraunces, Georgia, serif';
           ctx.fillText('“Maysa a bukel, maysa a namnama.”', w / 2, cursorY + 10);
 
+          if (p >= 0.78) {
+            ctx.save();
+            ctx.fillStyle = '#FFFFFF';
+            drawRoundedRect(ctx, w / 2 - 148, cursorY + 34, 296, 38, 19);
+            ctx.fill();
+            ctx.fillStyle = '#1B4332';
+            ctx.font = '700 15px system-ui, sans-serif';
+            ctx.fillText('Install App Right on Your Phone', w / 2, cursorY + 53);
+            ctx.restore();
+          }
+
           const stageY = safeBottom - 16;
           drawGrowingTreeVector(ctx, w / 2 + 120, stageY - 12, Math.min(1.38, (safeBottom - cursorY) / 310), treeStageP);
-          drawKuyaLakbayOnCanvas({
+          const spout = drawKuyaLakbayOnCanvas({
             ctx,
             cx: w / 2 - 115,
             baseY: stageY,
             scale: Math.min(1.92, (safeBottom - cursorY) / 235),
             outfit: kuyaOutfit,
-            action: 'plant',
+            action: growAction,
             time: clampedT,
             isSpeaking: isKuyaSpeaking,
+            mouthLevel: kuyaMouthLevel,
             suppressGroundProp: true,
           });
+          if (growAction === 'water' && spout) {
+            drawWateringStream({
+              ctx,
+              fromX: spout.x,
+              fromY: spout.y,
+              toX: w / 2 + 100,
+              toY: stageY - 60,
+              time: clampedT,
+              intensity: 1,
+            });
+          }
         } else {
           const leftW = contentW * 0.44;
           let ly = safeTop + Math.max(0, (safeH - 180) / 2);
@@ -1571,19 +1761,43 @@ export function PromoVideoModal({
           ctx.font = 'italic 500 22px Fraunces, Georgia, serif';
           ctx.fillText('“Maysa a bukel, maysa a namnama.”', sidePad, ly + 12);
 
+          if (p >= 0.78) {
+            ctx.save();
+            ctx.fillStyle = '#FFFFFF';
+            drawRoundedRect(ctx, sidePad, ly + 42, 296, 38, 19);
+            ctx.fill();
+            ctx.fillStyle = '#1B4332';
+            ctx.textAlign = 'center';
+            ctx.font = '700 15px system-ui, sans-serif';
+            ctx.fillText('Install App Right on Your Phone', sidePad + 148, ly + 61);
+            ctx.restore();
+          }
+
           const stageBaseY = safeBottom - 16;
           drawGrowingTreeVector(ctx, sidePad + leftW + 390, stageBaseY - 10, 1.45, treeStageP);
-          drawKuyaLakbayOnCanvas({
+          const spout = drawKuyaLakbayOnCanvas({
             ctx,
             cx: sidePad + leftW + 175,
             baseY: stageBaseY,
             scale: 1.9,
             outfit: kuyaOutfit,
-            action: 'plant',
+            action: growAction,
             time: clampedT,
             isSpeaking: isKuyaSpeaking,
+            mouthLevel: kuyaMouthLevel,
             suppressGroundProp: true,
           });
+          if (growAction === 'water' && spout) {
+            drawWateringStream({
+              ctx,
+              fromX: spout.x,
+              fromY: spout.y,
+              toX: sidePad + leftW + 370,
+              toY: stageBaseY - 62,
+              time: clampedT,
+              intensity: 1,
+            });
+          }
         }
       }
 
@@ -1597,8 +1811,12 @@ export function PromoVideoModal({
         ctx.fillRect(0, 0, w, h);
         drawParticles(ctx, w, h, clampedT, 0.9);
 
-        // Sprout drinks water smoothly across the finale!
-        const waterGrowth = Math.max(0, Math.min(1, (localT - 0.5) / 5.2));
+        // Waves during "Umay kayon, Ilocos Sur — agkaykaysa tayo!", then pours RIGHT ON CUE ("Let's water the future together!")
+        const wateringStartSec = Math.min(3.05, current.duration * 0.22);
+        const isWateringNow = localT >= wateringStartSec;
+        const waterGrowth = isWateringNow
+          ? Math.max(0, Math.min(1, (localT - wateringStartSec) / 5.5))
+          : 0;
         const revealAlpha = Math.max(0, Math.min(1, (localT - 0.25) / 0.85));
         const pulse = 1 + Math.sin(clampedT * 3.6) * 0.035;
 
@@ -1636,13 +1854,14 @@ export function PromoVideoModal({
             baseY: kBaseY,
             scale: 1.48,
             outfit: kuyaOutfit,
-            action: 'water',
+            action: isWateringNow ? 'water' : 'wave',
             time: clampedT,
             isSpeaking: isKuyaSpeaking,
+            mouthLevel: kuyaMouthLevel,
             suppressGroundProp: true,
           });
 
-          if (spout) {
+          if (isWateringNow && spout) {
             drawWateringStream({
               ctx,
               fromX: spout.x,
@@ -1650,7 +1869,7 @@ export function PromoVideoModal({
               toX: logoCx,
               toY: logoCy + 10,
               time: clampedT,
-              intensity: Math.min(1, localT * 1.6),
+              intensity: Math.min(1, (localT - wateringStartSec) * 2.2),
             });
           }
 
@@ -1741,13 +1960,14 @@ export function PromoVideoModal({
             baseY: kBaseY,
             scale: 1.56,
             outfit: kuyaOutfit,
-            action: 'water',
+            action: isWateringNow ? 'water' : 'wave',
             time: clampedT,
             isSpeaking: isKuyaSpeaking,
+            mouthLevel: kuyaMouthLevel,
             suppressGroundProp: true,
           });
 
-          if (spout) {
+          if (isWateringNow && spout) {
             drawWateringStream({
               ctx,
               fromX: spout.x,
@@ -1755,7 +1975,7 @@ export function PromoVideoModal({
               toX: logoCx,
               toY: logoCy + 12,
               time: clampedT,
-              intensity: Math.min(1, localT * 1.6),
+              intensity: Math.min(1, (localT - wateringStartSec) * 2.2),
             });
           }
 
@@ -2861,6 +3081,10 @@ export function PromoVideoModal({
       safeQrUrl,
       kuyaOutfit,
       hasEmbeddedVoice,
+      edition,
+      customVoiceBuffer,
+      isBundledRecording,
+      activeAiBuffers,
     ]
   );
 
@@ -2923,9 +3147,12 @@ export function PromoVideoModal({
         buffers.push(decoded);
       }
 
+      aiEnvelopesRef.current = buffers.map((b) => computeLipSyncEnvelope(b, LIP_SYNC_FPS));
       setAiBuffersByVoice((prev) => ({ ...prev, [voiceCacheKey]: buffers }));
+      customEnvelopeRef.current = null;
       setCustomVoiceBuffer(null);
       setCustomVoiceName('');
+      setIsBundledRecording(false);
       setElapsedSec(0);
       setVoiceNotice(
         accent === 'en-PH'
@@ -2959,12 +3186,17 @@ export function PromoVideoModal({
       const ctx = ensureAudioContext();
       const arr = await file.arrayBuffer();
       const decoded = await ctx.decodeAudioData(arr);
+      customEnvelopeRef.current = computeLipSyncEnvelope(decoded, LIP_SYNC_FPS);
+      const isMatchingKuyaTake =
+        edition === 'kuya' && Math.abs(decoded.duration - 83.8) < 1.5;
       setCustomVoiceBuffer(decoded);
       setCustomVoiceName(file.name);
+      setIsBundledRecording(isMatchingKuyaTake);
+      setElapsedSec(0);
       setVoiceNotice(
-        `Loaded "${file.name}" (${decoded.duration.toFixed(1)}s). Scene timing adjusts automatically and embeds directly in your download.`
+        `Loaded "${file.name}" (${decoded.duration.toFixed(1)}s). Scenes, captions, and Kuya Lakbay's lip-sync are aligned directly to your voice waveform!`
       );
-      onNotify('Custom voiceover audio loaded.');
+      onNotify('Voiceover synced with lip-sync and scene timing.');
     } catch {
       onNotify('Could not read that audio file. Please use MP3, WAV, or M4A.');
     }
@@ -3446,6 +3678,14 @@ export function PromoVideoModal({
                     disabled={isRecording || isGeneratingVoice}
                     onClick={() => {
                       stopAllPlayback();
+                      if (opt.id === 'classic' && isBundledRecording) {
+                        customEnvelopeRef.current = null;
+                        setCustomVoiceBuffer(null);
+                        setCustomVoiceName('');
+                        setIsBundledRecording(false);
+                        setVoiceNotice(null);
+                        bundledLoadedAttemptedRef.current = false;
+                      }
                       setEdition(opt.id);
                       setElapsedSec(0);
                     }}

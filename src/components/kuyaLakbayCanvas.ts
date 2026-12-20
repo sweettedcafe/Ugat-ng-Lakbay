@@ -12,8 +12,10 @@ export interface DrawKuyaLakbayOptions {
   action: MascotAction;
   /** Animation clock in seconds */
   time: number;
-  /** Whether Kuya Lakbay's mouth should animate as if speaking */
+  /** Whether Kuya Lakbay's mouth should animate as if speaking (fallback when no waveform) */
   isSpeaking?: boolean;
+  /** Exact normalized audio amplitude (0..1) from the real recording for accurate lip-sync */
+  mouthLevel?: number;
   /** Flip horizontally (face left instead of right) */
   facingLeft?: boolean;
   /** When true, skips drawing the small ground sprout/mound (used when watering the logo plant!) */
@@ -23,6 +25,61 @@ export interface DrawKuyaLakbayOptions {
 export interface SpoutTipResult {
   x: number;
   y: number;
+}
+
+/**
+ * Extracts a smooth 60fps normalized speech-energy envelope (0..1) directly from
+ * a decoded AudioBuffer so Kuya Lakbay's mouth opens/closes in exact sync with
+ * every spoken syllable and closes cleanly during pauses.
+ */
+export function computeLipSyncEnvelope(buffer: AudioBuffer, fps = 60): Float32Array {
+  const sampleRate = buffer.sampleRate;
+  const totalSamples = buffer.length;
+  const channels = buffer.numberOfChannels;
+  const frames = Math.max(1, Math.ceil((totalSamples / sampleRate) * fps));
+  const raw = new Float32Array(frames);
+
+  const chData: Float32Array[] = [];
+  for (let c = 0; c < channels; c++) {
+    chData.push(buffer.getChannelData(c));
+  }
+
+  let peak = 0;
+  for (let f = 0; f < frames; f++) {
+    const start = Math.floor((f / fps) * sampleRate);
+    const end = Math.min(totalSamples, Math.floor(((f + 1) / fps) * sampleRate));
+    if (end <= start) continue;
+
+    let sumSq = 0;
+    const step = Math.max(1, Math.floor((end - start) / 256));
+    let count = 0;
+    for (let i = start; i < end; i += step) {
+      let s = 0;
+      for (let c = 0; c < channels; c++) s += chData[c][i];
+      s /= channels;
+      sumSq += s * s;
+      count++;
+    }
+    const rms = count > 0 ? Math.sqrt(sumSq / count) : 0;
+    raw[f] = rms;
+    if (rms > peak) peak = rms;
+  }
+
+  const envelope = new Float32Array(frames);
+  const normBase = peak > 0.01 ? peak * 0.78 : 0.1;
+  const noiseGate = 0.08;
+  let smooth = 0;
+
+  for (let f = 0; f < frames; f++) {
+    const normalized = Math.min(1, raw[f] / normBase);
+    const gated = normalized < noiseGate ? 0 : Math.min(1, (normalized - noiseGate) / (1 - noiseGate));
+    // Fast attack when syllables begin, gentle natural close on consonants/pauses
+    const coeff = gated > smooth ? 0.68 : 0.34;
+    smooth = smooth + (gated - smooth) * coeff;
+    envelope[f] = smooth < 0.04 ? 0 : smooth;
+  }
+
+  return envelope;
 }
 
 function getOutfitPalette(outfit: MascotOutfit) {
@@ -94,6 +151,7 @@ export function drawKuyaLakbayOnCanvas({
   action,
   time,
   isSpeaking = false,
+  mouthLevel,
   facingLeft = false,
   suppressGroundProp = false,
 }: DrawKuyaLakbayOptions): SpoutTipResult | null {
@@ -115,10 +173,14 @@ export function drawKuyaLakbayOnCanvas({
   const blinkPhase = time % 4.2;
   const isBlinking = blinkPhase > 4.02;
 
-  // Smooth speaking mouth cycle
-  const speakOpen = isSpeaking
-    ? Math.max(0.18, Math.abs(Math.sin(time * 13.5)) * 0.72 + Math.abs(Math.sin(time * 7.2)) * 0.28)
+  // Use real audio amplitude when available; otherwise fall back to gentle synthetic cycle
+  const hasRealAudioLevel = typeof mouthLevel === 'number';
+  const speakOpen = hasRealAudioLevel
+    ? Math.max(0, Math.min(1, mouthLevel))
+    : isSpeaking
+    ? Math.max(0.16, Math.abs(Math.sin(time * 13.5)) * 0.72 + Math.abs(Math.sin(time * 7.2)) * 0.28)
     : 0;
+  const activelyVocalizing = speakOpen > 0.06;
 
   let spoutWorld: SpoutTipResult | null = null;
 
@@ -248,7 +310,11 @@ export function drawKuyaLakbayOnCanvas({
   // Left supporting arm pivoted at (64, 82)
   ctx.save();
   ctx.translate(64, 82);
-  ctx.rotate(isSpeaking ? Math.sin(time * 4.5) * 0.08 : Math.sin(time * 2) * 0.04);
+  ctx.rotate(
+    activelyVocalizing
+      ? Math.sin(time * 4.8) * (0.05 + speakOpen * 0.12)
+      : Math.sin(time * 2) * 0.04
+  );
   ctx.fillStyle = palette.sleeve;
   ctx.beginPath();
   ctx.arc(0, 0, 6, 0, Math.PI * 2);
@@ -418,9 +484,11 @@ export function drawKuyaLakbayOnCanvas({
   roundedRect(ctx, 76.5, 65, 13, 12, 5);
   ctx.fill();
 
-  // Head
+  // Head (gentle nod driven by real speech cadence)
   ctx.save();
-  const headTilt = isSpeaking ? Math.sin(time * 5.2) * 0.035 : Math.sin(time * 1.6) * 0.018;
+  const headTilt = activelyVocalizing
+    ? Math.sin(time * 5.2) * (0.02 + speakOpen * 0.04)
+    : Math.sin(time * 1.6) * 0.018;
   ctx.translate(83, 66);
   ctx.rotate(headTilt);
   ctx.translate(-83, -66);
@@ -445,8 +513,8 @@ export function drawKuyaLakbayOnCanvas({
   ctx.ellipse(98.5, 53, 4.5, 2.6, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Expressive eyebrows
-  const browLift = isSpeaking ? -1.2 * Math.abs(Math.sin(time * 4.2)) : 0;
+  // Expressive eyebrows rise subtly with voice emphasis!
+  const browLift = activelyVocalizing ? -2.2 * speakOpen : 0;
   ctx.strokeStyle = hairDark;
   ctx.lineWidth = 2.4;
   ctx.lineCap = 'round';
@@ -488,20 +556,24 @@ export function drawKuyaLakbayOnCanvas({
   ctx.quadraticCurveTo(86, 52, 82.5, 53.5);
   ctx.stroke();
 
-  // Mouth (animated lip-sync when speaking, happy smile otherwise)
-  if (isSpeaking) {
-    const openH = 3.2 + speakOpen * 5.8;
+  // Mouth (real waveform-driven lip-sync when vocalizing, warm closed smile on pauses!)
+  if (activelyVocalizing) {
+    const openH = 2.6 + speakOpen * 8.2;
+    const widthFactor = 6.2 + (1 - Math.abs(speakOpen - 0.55)) * 2.2;
     ctx.fillStyle = '#7F1D1D';
     ctx.beginPath();
-    ctx.ellipse(83, 58.2, 7.6, openH * 0.58, 0, 0, Math.PI * 2);
+    ctx.ellipse(83, 58.3, widthFactor, openH * 0.56, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#FFFFFF';
-    ctx.beginPath();
-    ctx.ellipse(83, 56.8, 5.4, 1.6, 0, 0, Math.PI * 2);
-    ctx.fill();
+    // Subtle upper teeth highlight on clearer vowels
+    if (speakOpen > 0.22) {
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.ellipse(83, 56.9 - speakOpen * 0.6, widthFactor * 0.68, Math.min(1.9, openH * 0.24), 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.fillStyle = '#F87171';
     ctx.beginPath();
-    ctx.ellipse(83, 59.6 + openH * 0.14, 3.8, 1.8, 0, 0, Math.PI * 2);
+    ctx.ellipse(83, 59.5 + openH * 0.16, widthFactor * 0.48, Math.min(2.4, openH * 0.28), 0, 0, Math.PI * 2);
     ctx.fill();
   } else if (action === 'wave' || action === 'water' || action === 'recycle') {
     ctx.fillStyle = '#7F1D1D';
