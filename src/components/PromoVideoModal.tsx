@@ -17,7 +17,13 @@ import {
   X,
 } from 'lucide-react';
 import { ImpactMetrics, SiteSettings } from '../types/advocacy';
+import { MASCOT_OUTFITS, MascotOutfit } from '../types/mascot';
 import { supabase } from '../lib/supabase';
+import {
+  drawKuyaLakbayOnCanvas,
+  drawUgatLogoEmblem,
+  drawWateringStream,
+} from './kuyaLakbayCanvas';
 
 import heroImgSrc from '../assets/images/hero_ilocos_mangrove_1797655220613.jpg';
 import cabugaoImgSrc from '../assets/images/cabugao_mangrove_site_1797655221338.jpg';
@@ -26,6 +32,7 @@ import bantayImgSrc from '../assets/images/bantay_reforestation_site_17976552229
 import debrisImgSrc from '../assets/images/coastal_debris_before_1797655222382.jpg';
 import appIconSrc from '../assets/images/ugat_app_icon_1797668151916.jpg';
 
+type VideoEdition = 'kuya' | 'classic';
 type VideoFormat = '9:16' | '16:9';
 type MaleVoice = 'Fenrir' | 'Charon' | 'Orus' | 'Puck';
 type VoiceAccent = 'en-PH' | 'en-US';
@@ -72,6 +79,63 @@ const PARTICLE_SEEDS = Array.from({ length: 16 }, (_, idx) => ({
 
 function countWords(text: string): number {
   return text.trim().split(/\s+/).filter(Boolean).length;
+}
+
+function buildKuyaScenes(appName: string): SceneDef[] {
+  return [
+    {
+      id: 'kuya_welcome',
+      eyebrow: 'KUYA LAKBAY · ILOCOS SUR',
+      headline: 'Naimbag nga Aldaw,\nIlocos Sur!',
+      subline: `I’m Kuya Lakbay — welcome to ${appName}.`,
+      minDuration: 9.8,
+      voiceover: `Naimbag nga aldaw, kakabsat iti Ilocos Sur! I am Kuya Lakbay, and I'm inviting every youth, family, and barangay to sign up for ${appName} — our very own app built to protect our shores, rivers, and mountains together.`,
+    },
+    {
+      id: 'kuya_why',
+      eyebrow: 'WHY YOU NEED TO JOIN',
+      headline: 'Agkaykaysa Tayo\nPara iti Aglawlaw',
+      subline: 'Real cleanups · verified proof · lasting change.',
+      minDuration: 10.6,
+      voiceover:
+        'Why should you join? Because one cleanup is only a start — real change happens when we keep going together. With this app, every kilogram of trash and every seedling planted is weighed, photographed, and counted live for everyone to see.',
+    },
+    {
+      id: 'kuya_how',
+      eyebrow: 'HOW TO SIGN UP · NALAKA LAENG!',
+      headline: 'Join in 3\nSimple Steps',
+      subline: 'Sign in · Pick a drive · Unlock your badge.',
+      minDuration: 11.4,
+      voiceover:
+        'And how do you sign up? Nalaka laeng! Step one, open the app and sign in with Google. Step two, pick a cleanup or planting drive near your barangay and tap RSVP. Step three, unlock your Volunteer Badge and join your team’s live group chat!',
+    },
+    {
+      id: 'kuya_impact',
+      eyebrow: 'LIVE IMPACT · SAFE & PRIVATE',
+      headline: 'Pudno nga Epekto,\nMakita ti Amin',
+      subline: 'Live counts · RA 10173 privacy & photo protection.',
+      minDuration: 10.2,
+      voiceover:
+        'Watch our Ilocos Sur impact climb live after every drive! Share your stories in our eco-only Community Feed — while your personal data stays private under RA 10173 and your photos stay protected.',
+    },
+    {
+      id: 'kuya_grow',
+      eyebrow: 'YOUR LIVING TREE · MAYSA A BUKEL',
+      headline: 'Plant a Seed.\nGrow Your Tree.',
+      subline: 'Every drive helps your tree bloom & bear fruit.',
+      minDuration: 10.0,
+      voiceover:
+        'Maysa a bukel, maysa a namnama! Every drive you join grows your own Living Tree from seed to fruiting tree — watered by you and fellow volunteers. You can even install the app right on your phone!',
+    },
+    {
+      id: 'kuya_finale',
+      eyebrow: 'UMAY KAYON · JOIN US TODAY',
+      headline: appName,
+      subline: 'Agyamanak unay! Every step leaves a root.',
+      minDuration: 12.2,
+      voiceover: `Umay kayon, Ilocos Sur — agkaykaysa tayo! Let's water the future together. Scan the code on screen, sign up today, and share this with your friends. Agyamanak unay! ${appName} — every step leaves a root.`,
+    },
+  ];
 }
 
 function buildScenes(appName: string): SceneDef[] {
@@ -633,6 +697,8 @@ export function PromoVideoModal({
   onClose,
   onNotify,
 }: PromoVideoModalProps) {
+  const [edition, setEdition] = useState<VideoEdition>('kuya');
+  const [kuyaOutfit, setKuyaOutfit] = useState<MascotOutfit>('volunteer');
   const [format, setFormat] = useState<VideoFormat>('9:16');
   const [voice, setVoice] = useState<MaleVoice>('Fenrir');
   const [accent, setAccent] = useState<VoiceAccent>('en-PH');
@@ -662,6 +728,7 @@ export function PromoVideoModal({
   const activeSpeechSceneRef = useRef<number>(-1);
   const speechFinishedRef = useRef<boolean>(true);
   const playStartWallRef = useRef<number>(0);
+  const isPlayingOrRecordingRef = useRef<boolean>(false);
 
   useEffect(() => {
     setLocalQrUrl(qrUrl);
@@ -672,8 +739,14 @@ export function PromoVideoModal({
     return /^https?:\/\//i.test(trimmed) ? trimmed : 'https://ugat-ng-lakbay-drab.vercel.app';
   }, [localQrUrl]);
 
-  const scenes = useMemo(() => buildScenes(settings.appName || 'Ugat ng Lakbay'), [settings.appName]);
-  const voiceCacheKey = `${voice}:${accent}`;
+  const scenes = useMemo(
+    () =>
+      edition === 'kuya'
+        ? buildKuyaScenes(settings.appName || 'Ugat ng Lakbay')
+        : buildScenes(settings.appName || 'Ugat ng Lakbay'),
+    [edition, settings.appName]
+  );
+  const voiceCacheKey = `${edition}:${voice}:${accent}`;
   const activeAiBuffers = aiBuffersByVoice[voiceCacheKey];
   const hasEmbeddedVoice = Boolean(activeAiBuffers?.length === scenes.length || customVoiceBuffer);
 
@@ -723,6 +796,7 @@ export function PromoVideoModal({
     }
     activeSpeechSceneRef.current = -1;
     speechFinishedRef.current = true;
+    isPlayingOrRecordingRef.current = false;
     setIsPlaying(false);
   }, []);
 
@@ -852,8 +926,914 @@ export function PromoVideoModal({
 
       ctx.clearRect(0, 0, w, h);
 
-      // ─── SCENE 0: HOOK ───────────────────────────────────────────────
-      if (current.id === 'hook') {
+      // Lip-sync speaking state (natural animated mouth while speaking)
+      const isKuyaSpeaking =
+        isPlayingOrRecordingRef.current &&
+        ((hasEmbeddedVoice && localT >= SPEECH_LEAD_IN && localT <= current.duration - SPEECH_TAIL_PAD * 0.75) ||
+          (!hasEmbeddedVoice && !speechFinishedRef.current && activeSpeechSceneRef.current === current.idx));
+
+      // ═════════════════════════════════════════════════════════════════
+      // KUYA LAKBAY INVITATION VIDEO SCENES (Ilocos Sur + Ilocano Phrases)
+      // ═════════════════════════════════════════════════════════════════
+
+      // ─── KUYA 0: WELCOME & INVITATION ───────────────────────────────
+      if (current.id === 'kuya_welcome') {
+        drawCoverImage(ctx, imgs.hero, w, h, 1.04 + p * 0.06, 0, -0.02 * p);
+        const grad = ctx.createLinearGradient(0, 0, 0, h);
+        grad.addColorStop(0, 'rgba(10, 30, 22, 0.76)');
+        grad.addColorStop(0.55, 'rgba(18, 46, 34, 0.62)');
+        grad.addColorStop(1, 'rgba(9, 25, 20, 0.92)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
+        drawParticles(ctx, w, h, clampedT, 0.85);
+
+        if (portrait) {
+          let cursorY = safeTop + 12;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+
+          // Eyebrow pill
+          ctx.font = '700 17px system-ui, sans-serif';
+          const pillW = Math.min(contentW, ctx.measureText(current.eyebrow).width + 38);
+          ctx.fillStyle = 'rgba(216, 243, 220, 0.18)';
+          ctx.strokeStyle = 'rgba(216, 243, 220, 0.45)';
+          ctx.lineWidth = 1.5;
+          drawRoundedRect(ctx, w / 2 - pillW / 2, cursorY, pillW, 34, 17);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#D8F3DC';
+          ctx.fillText(current.eyebrow, w / 2, cursorY + 17);
+          cursorY += 54;
+
+          const titleFit = fitWrappedFont(
+            ctx,
+            current.headline,
+            (sz) => `700 ${sz}px Fraunces, Georgia, serif`,
+            contentW * 0.94,
+            58,
+            34,
+            2
+          );
+          const tLH = titleFit.fontSize * 1.12;
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = `700 ${titleFit.fontSize}px Fraunces, Georgia, serif`;
+          titleFit.lines.forEach((line, i) => ctx.fillText(line, w / 2, cursorY + tLH * i + tLH / 2));
+          cursorY += titleFit.lines.length * tLH + 16;
+
+          ctx.fillStyle = '#99F6E4';
+          ctx.font = 'italic 500 22px Fraunces, Georgia, serif';
+          ctx.fillText('“Kakabsat, umay kayon!”', w / 2, cursorY + 12);
+          cursorY += 42;
+
+          // Center stage: Kuya Lakbay waving & speaking!
+          const availH = Math.max(220, safeBottom - cursorY - 22);
+          const kScale = Math.min(2.65, availH / 162, contentW / 180);
+          const kBaseY = cursorY + availH * 0.94;
+
+          // Soft spotlight halo behind Kuya Lakbay
+          const spot = ctx.createRadialGradient(w / 2, kBaseY - 90 * kScale, 20, w / 2, kBaseY - 90 * kScale, 155 * kScale);
+          spot.addColorStop(0, 'rgba(216, 243, 220, 0.28)');
+          spot.addColorStop(1, 'rgba(216, 243, 220, 0)');
+          ctx.fillStyle = spot;
+          ctx.beginPath();
+          ctx.arc(w / 2, kBaseY - 90 * kScale, 155 * kScale, 0, Math.PI * 2);
+          ctx.fill();
+
+          drawKuyaLakbayOnCanvas({
+            ctx,
+            cx: w / 2,
+            baseY: kBaseY,
+            scale: kScale,
+            outfit: kuyaOutfit,
+            action: 'wave',
+            time: clampedT,
+            isSpeaking: isKuyaSpeaking,
+          });
+        } else {
+          // Landscape 2-column: Left Copy | Right Kuya Lakbay
+          const leftW = contentW * 0.56;
+          const rightX = sidePad + leftW + 30;
+          const rightW = contentW - leftW - 30;
+
+          const titleFit = fitWrappedFont(
+            ctx,
+            current.headline,
+            (sz) => `700 ${sz}px Fraunces, Georgia, serif`,
+            leftW,
+            60,
+            36,
+            2
+          );
+          const tLH = titleFit.fontSize * 1.1;
+          const leftH = 38 + 20 + titleFit.lines.length * tLH + 18 + 30;
+          let ly = safeTop + Math.max(0, (safeH - leftH) / 2);
+
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.font = '700 15px system-ui, sans-serif';
+          const pillW = Math.min(leftW, ctx.measureText(current.eyebrow).width + 32);
+          ctx.fillStyle = 'rgba(216, 243, 220, 0.18)';
+          ctx.strokeStyle = 'rgba(216, 243, 220, 0.45)';
+          ctx.lineWidth = 1.5;
+          drawRoundedRect(ctx, sidePad, ly, pillW, 32, 16);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#D8F3DC';
+          ctx.fillText(current.eyebrow, sidePad + 16, ly + 16);
+          ly += 54;
+
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = `700 ${titleFit.fontSize}px Fraunces, Georgia, serif`;
+          titleFit.lines.forEach((line, i) => ctx.fillText(line, sidePad, ly + tLH * i + tLH / 2));
+          ly += titleFit.lines.length * tLH + 22;
+
+          ctx.fillStyle = '#99F6E4';
+          ctx.font = 'italic 500 24px Fraunces, Georgia, serif';
+          ctx.fillText('“Kakabsat, umay kayon! Join our mission.”', sidePad, ly + 12);
+
+          const kScale = Math.min(2.45, (safeH - 20) / 160, rightW / 145);
+          const kCx = rightX + rightW / 2;
+          const kBaseY = safeTop + safeH * 0.94;
+          const spot = ctx.createRadialGradient(kCx, kBaseY - 88 * kScale, 20, kCx, kBaseY - 88 * kScale, 140 * kScale);
+          spot.addColorStop(0, 'rgba(216, 243, 220, 0.28)');
+          spot.addColorStop(1, 'rgba(216, 243, 220, 0)');
+          ctx.fillStyle = spot;
+          ctx.beginPath();
+          ctx.arc(kCx, kBaseY - 88 * kScale, 140 * kScale, 0, Math.PI * 2);
+          ctx.fill();
+
+          drawKuyaLakbayOnCanvas({
+            ctx,
+            cx: kCx,
+            baseY: kBaseY,
+            scale: kScale,
+            outfit: kuyaOutfit,
+            action: 'wave',
+            time: clampedT,
+            isSpeaking: isKuyaSpeaking,
+          });
+        }
+      }
+
+      // ─── KUYA 1: WHY YOU NEED TO JOIN (Before → After + Kuya Lakbay) ─
+      else if (current.id === 'kuya_why') {
+        const splitPos = Math.max(0.14, Math.min(0.86, 0.22 + Math.sin(p * Math.PI * 0.85) * 0.58));
+        drawCoverImage(ctx, imgs.debris, w, h, 1.04 + p * 0.04);
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(w * splitPos, 0, w * (1 - splitPos), h);
+        ctx.clip();
+        drawCoverImage(ctx, imgs.viganClean, w, h, 1.04 + p * 0.04);
+        ctx.restore();
+
+        ctx.fillStyle = 'rgba(255,255,255,0.9)';
+        ctx.fillRect(w * splitPos - 2, 0, 4, h);
+
+        const scrim = ctx.createLinearGradient(0, safeTop, 0, h);
+        scrim.addColorStop(0, 'rgba(10, 30, 22, 0.45)');
+        scrim.addColorStop(0.55, 'rgba(10, 30, 22, 0.72)');
+        scrim.addColorStop(1, 'rgba(9, 24, 18, 0.94)');
+        ctx.fillStyle = scrim;
+        ctx.fillRect(0, 0, w, h);
+
+        // BEFORE / AFTER badges
+        const badgeY = safeTop + 4;
+        const badgeW = 114;
+        const badgeH = 32;
+        ctx.font = '700 14px system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.8)';
+        drawRoundedRect(ctx, sidePad, badgeY, badgeW, badgeH, 16);
+        ctx.fill();
+        ctx.fillStyle = '#FEF3C7';
+        ctx.fillText('BEFORE', sidePad + badgeW / 2, badgeY + badgeH / 2);
+
+        ctx.fillStyle = 'rgba(15, 118, 110, 0.92)';
+        drawRoundedRect(ctx, w - sidePad - badgeW, badgeY, badgeW, badgeH, 16);
+        ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillText('AFTER', w - sidePad - badgeW / 2, badgeY + badgeH / 2);
+
+        if (portrait) {
+          const titleFit = fitWrappedFont(
+            ctx,
+            current.headline,
+            (sz) => `700 ${sz}px Fraunces, Georgia, serif`,
+            contentW * 0.94,
+            52,
+            32,
+            2
+          );
+          const tLH = titleFit.fontSize * 1.12;
+          const kScale = Math.min(2.05, (safeH * 0.46) / 160);
+          const kBaseY = safeBottom - 16;
+
+          drawKuyaLakbayOnCanvas({
+            ctx,
+            cx: w / 2 - 12,
+            baseY: kBaseY,
+            scale: kScale,
+            outfit: kuyaOutfit,
+            action: 'cleanup',
+            time: clampedT,
+            isSpeaking: isKuyaSpeaking,
+          });
+
+          const textY = Math.max(badgeY + badgeH + 34, kBaseY - 175 * kScale - titleFit.lines.length * tLH - 52);
+          ctx.textAlign = 'center';
+          ctx.fillStyle = '#99F6E4';
+          ctx.font = '700 17px system-ui, sans-serif';
+          ctx.fillText(current.eyebrow, w / 2, textY);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = `700 ${titleFit.fontSize}px Fraunces, Georgia, serif`;
+          titleFit.lines.forEach((line, i) => ctx.fillText(line, w / 2, textY + 34 + tLH * i + tLH / 2));
+        } else {
+          const leftW = contentW * 0.56;
+          const titleFit = fitWrappedFont(
+            ctx,
+            current.headline,
+            (sz) => `700 ${sz}px Fraunces, Georgia, serif`,
+            leftW,
+            52,
+            32,
+            2
+          );
+          const tLH = titleFit.fontSize * 1.12;
+          let ly = safeTop + Math.max(46, (safeH - (34 + titleFit.lines.length * tLH + 34)) / 2);
+          ctx.textAlign = 'left';
+          ctx.fillStyle = '#99F6E4';
+          ctx.font = '700 16px system-ui, sans-serif';
+          ctx.fillText(current.eyebrow, sidePad, ly);
+          ly += 34;
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = `700 ${titleFit.fontSize}px Fraunces, Georgia, serif`;
+          titleFit.lines.forEach((line, i) => ctx.fillText(line, sidePad, ly + tLH * i + tLH / 2));
+          ly += titleFit.lines.length * tLH + 16;
+          ctx.fillStyle = '#D8F3DC';
+          ctx.font = '500 20px system-ui, sans-serif';
+          ctx.fillText(current.subline, sidePad, ly + 12);
+
+          const kScale = Math.min(2.15, (safeH - 36) / 160);
+          drawKuyaLakbayOnCanvas({
+            ctx,
+            cx: w - sidePad - 170,
+            baseY: safeBottom - 12,
+            scale: kScale,
+            outfit: kuyaOutfit,
+            action: 'cleanup',
+            time: clampedT,
+            isSpeaking: isKuyaSpeaking,
+          });
+        }
+      }
+
+      // ─── KUYA 2: HOW TO SIGN UP (3 Clear Steps + Kuya Lakbay) ────────
+      else if (current.id === 'kuya_how') {
+        drawCoverImage(ctx, imgs.cabugao, w, h, 1.07 + p * 0.04);
+        const scrim = ctx.createLinearGradient(0, 0, 0, h);
+        scrim.addColorStop(0, 'rgba(10, 30, 22, 0.84)');
+        scrim.addColorStop(1, 'rgba(10, 42, 36, 0.94)');
+        ctx.fillStyle = scrim;
+        ctx.fillRect(0, 0, w, h);
+        drawParticles(ctx, w, h, clampedT, 0.6);
+
+        const steps = [
+          { num: '1', title: 'Sign In with Google', sub: 'Safe, instant sign-up in one tap' },
+          { num: '2', title: 'Pick a Drive & RSVP', sub: 'Choose a barangay cleanup or planting' },
+          { num: '3', title: 'Badge & Group Chat', sub: 'Get your Volunteer Badge & crew chat' },
+        ];
+
+        if (portrait) {
+          let cursorY = safeTop + 8;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = '#99F6E4';
+          ctx.font = '700 17px system-ui, sans-serif';
+          ctx.fillText(current.eyebrow, w / 2, cursorY + 12);
+          cursorY += 36;
+
+          const titleFit = fitWrappedFont(
+            ctx,
+            current.headline,
+            (sz) => `700 ${sz}px Fraunces, Georgia, serif`,
+            contentW * 0.92,
+            52,
+            32,
+            2
+          );
+          const tLH = titleFit.fontSize * 1.1;
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = `700 ${titleFit.fontSize}px Fraunces, Georgia, serif`;
+          titleFit.lines.forEach((line, i) => ctx.fillText(line, w / 2, cursorY + tLH * i + tLH / 2));
+          cursorY += titleFit.lines.length * tLH + 22;
+
+          // 3 step cards stacked cleanly leaving room for Kuya Lakbay underneath
+          const kAreaH = Math.min(245, (safeBottom - cursorY) * 0.36);
+          const cardsAvail = safeBottom - cursorY - kAreaH - 18;
+          const cardGap = 14;
+          const cardH = Math.max(82, Math.min(112, (cardsAvail - cardGap * 2) / 3));
+
+          steps.forEach((st, idx) => {
+            const slideIn = Math.max(0, Math.min(1, (localT - idx * 0.35) / 0.5));
+            const easeCard = 1 - Math.pow(1 - slideIn, 3);
+            const cy = cursorY + idx * (cardH + cardGap);
+            ctx.save();
+            ctx.globalAlpha = easeCard;
+            ctx.translate(0, (1 - easeCard) * 18);
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
+            drawRoundedRect(ctx, sidePad, cy, contentW, cardH, 20);
+            ctx.fill();
+
+            ctx.fillStyle = idx === 1 ? '#0F766E' : '#1B4332';
+            ctx.beginPath();
+            ctx.arc(sidePad + 36, cy + cardH / 2, 20, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#FFFFFF';
+            ctx.textAlign = 'center';
+            ctx.font = '800 20px system-ui, sans-serif';
+            ctx.fillText(st.num, sidePad + 36, cy + cardH / 2 + 1);
+
+            ctx.textAlign = 'left';
+            ctx.fillStyle = '#122E22';
+            ctx.font = '700 22px Fraunces, Georgia, serif';
+            ctx.fillText(st.title, sidePad + 72, cy + cardH * 0.36);
+            ctx.fillStyle = '#475569';
+            ctx.font = '500 15px system-ui, sans-serif';
+            ctx.fillText(st.sub, sidePad + 72, cy + cardH * 0.69);
+            ctx.restore();
+          });
+
+          const kScale = Math.min(1.55, (kAreaH - 6) / 155);
+          drawKuyaLakbayOnCanvas({
+            ctx,
+            cx: w / 2 - 10,
+            baseY: safeBottom - 8,
+            scale: kScale,
+            outfit: kuyaOutfit,
+            action: 'sweep',
+            time: clampedT,
+            isSpeaking: isKuyaSpeaking,
+          });
+        } else {
+          // Landscape: Steps on left | Kuya Lakbay on right
+          const leftW = contentW * 0.62;
+          const rightX = sidePad + leftW + 30;
+          const rightW = contentW - leftW - 30;
+
+          let ly = safeTop + 8;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = '#99F6E4';
+          ctx.font = '700 15px system-ui, sans-serif';
+          ctx.fillText(current.eyebrow, sidePad, ly + 10);
+          ly += 30;
+
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = '700 42px Fraunces, Georgia, serif';
+          ctx.fillText('Join in 3 Simple Steps', sidePad, ly + 22);
+          ly += 60;
+
+          const cardGap = 14;
+          const cardH = Math.min(92, (safeBottom - ly - 10 - cardGap * 2) / 3);
+          steps.forEach((st, idx) => {
+            const slideIn = Math.max(0, Math.min(1, (localT - idx * 0.35) / 0.5));
+            const easeCard = 1 - Math.pow(1 - slideIn, 3);
+            const cy = ly + idx * (cardH + cardGap);
+            ctx.save();
+            ctx.globalAlpha = easeCard;
+            ctx.translate((1 - easeCard) * -18, 0);
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.96)';
+            drawRoundedRect(ctx, sidePad, cy, leftW, cardH, 18);
+            ctx.fill();
+
+            ctx.fillStyle = idx === 1 ? '#0F766E' : '#1B4332';
+            ctx.beginPath();
+            ctx.arc(sidePad + 34, cy + cardH / 2, 18, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#FFFFFF';
+            ctx.textAlign = 'center';
+            ctx.font = '800 18px system-ui, sans-serif';
+            ctx.fillText(st.num, sidePad + 34, cy + cardH / 2 + 1);
+
+            ctx.textAlign = 'left';
+            ctx.fillStyle = '#122E22';
+            ctx.font = '700 22px Fraunces, Georgia, serif';
+            ctx.fillText(st.title, sidePad + 68, cy + cardH * 0.37);
+            ctx.fillStyle = '#475569';
+            ctx.font = '500 15px system-ui, sans-serif';
+            ctx.fillText(st.sub, sidePad + 68, cy + cardH * 0.7);
+            ctx.restore();
+          });
+
+          const kScale = Math.min(2.2, (safeH - 20) / 160, rightW / 160);
+          drawKuyaLakbayOnCanvas({
+            ctx,
+            cx: rightX + rightW / 2 - 12,
+            baseY: safeBottom - 10,
+            scale: kScale,
+            outfit: kuyaOutfit,
+            action: 'sweep',
+            time: clampedT,
+            isSpeaking: isKuyaSpeaking,
+          });
+        }
+      }
+
+      // ─── KUYA 3: LIVE IMPACT + PRIVACY ───────────────────────────────
+      else if (current.id === 'kuya_impact') {
+        drawCoverImage(ctx, imgs.hero, w, h, 1.08 - p * 0.04);
+        const grad = ctx.createLinearGradient(0, 0, w, h);
+        grad.addColorStop(0, 'rgba(10, 32, 22, 0.91)');
+        grad.addColorStop(1, 'rgba(15, 76, 70, 0.88)');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, w, h);
+        drawParticles(ctx, w, h, clampedT, 0.55);
+
+        const useDemoSurge =
+          metrics.trashKg < 50 && metrics.seedlingsPlanted < 50 && metrics.drivesCompleted < 5;
+        const activeT = Math.max(0, localT - 0.15);
+        const rampSpan = Math.max(4.5, current.duration - 0.9);
+        const linearP = Math.min(1, activeT / rampSpan);
+        const surgeP = 0.72 * (1 - Math.pow(1 - linearP, 2.2)) + 0.28 * linearP;
+        const tickPulse = Math.abs(Math.sin(localT * 6.5));
+
+        const targetTrash = useDemoSurge ? 1280 : Math.max(metrics.trashKg, 1);
+        const targetSeedlings = useDemoSurge ? 2450 : Math.max(metrics.seedlingsPlanted, 1);
+        const targetVolunteers = useDemoSurge
+          ? Math.max(metrics.activeVolunteers, 380)
+          : Math.max(metrics.activeVolunteers, 1);
+        const targetDrives = useDemoSurge ? 24 : Math.max(metrics.drivesCompleted, 1);
+
+        const stats = [
+          { label: 'Trash Collected', value: `${Math.round(targetTrash * surgeP).toLocaleString()} kg`, fill: surgeP },
+          { label: 'Seedlings Planted', value: Math.round(targetSeedlings * surgeP).toLocaleString(), fill: Math.min(1, surgeP * 1.04) },
+          { label: 'Active Volunteers', value: Math.round(targetVolunteers * surgeP).toLocaleString(), fill: Math.min(1, surgeP * 0.96) },
+          { label: 'Drives Done', value: Math.round(targetDrives * surgeP).toLocaleString(), fill: Math.min(1, surgeP * 1.02) },
+        ];
+
+        const titleFit = fitWrappedFont(
+          ctx,
+          current.headline,
+          (sz) => `700 ${sz}px Fraunces, Georgia, serif`,
+          contentW * 0.92,
+          portrait ? 50 : 44,
+          30,
+          2
+        );
+        const tLH = titleFit.fontSize * 1.12;
+
+        if (portrait) {
+          let cursorY = safeTop + 10;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = '#99F6E4';
+          ctx.font = '700 17px system-ui, sans-serif';
+          ctx.fillText(current.eyebrow, w / 2, cursorY + 10);
+          cursorY += 34;
+
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = `700 ${titleFit.fontSize}px Fraunces, Georgia, serif`;
+          titleFit.lines.forEach((line, i) => ctx.fillText(line, w / 2, cursorY + tLH * i + tLH / 2));
+          cursorY += titleFit.lines.length * tLH + 22;
+
+          const gap = 14;
+          const cardW = (contentW - gap) / 2;
+          const cardH = Math.min(148, (safeBottom - cursorY) * 0.25);
+          stats.forEach((st, idx) => {
+            const x = sidePad + (idx % 2) * (cardW + gap);
+            const cy = cursorY + Math.floor(idx / 2) * (cardH + gap);
+            ctx.fillStyle = 'rgba(255,255,255,0.12)';
+            ctx.strokeStyle = `rgba(94, 234, 212, ${0.32 + 0.28 * tickPulse})`;
+            ctx.lineWidth = 2;
+            drawRoundedRect(ctx, x, cy, cardW, cardH, 20);
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.save();
+            drawRoundedRect(ctx, x, cy, cardW, cardH, 20);
+            ctx.clip();
+            ctx.fillStyle = '#5EEAD4';
+            ctx.fillRect(x, cy + cardH - 5, cardW * st.fill, 5);
+            ctx.restore();
+
+            ctx.textAlign = 'center';
+            ctx.fillStyle = '#D8F3DC';
+            ctx.font = '600 15px system-ui, sans-serif';
+            ctx.fillText(st.label, x + cardW / 2, cy + cardH * 0.3);
+            ctx.fillStyle = '#FFFFFF';
+            ctx.font = '700 38px Fraunces, Georgia, serif';
+            ctx.fillText(st.value, x + cardW / 2, cy + cardH * 0.65);
+          });
+
+          const gridBottom = cursorY + cardH * 2 + gap;
+          const kAvail = Math.max(150, safeBottom - gridBottom - 10);
+          const kScale = Math.min(1.65, kAvail / 160);
+          drawKuyaLakbayOnCanvas({
+            ctx,
+            cx: w / 2,
+            baseY: safeBottom - 8,
+            scale: kScale,
+            outfit: kuyaOutfit,
+            action: 'recycle',
+            time: clampedT,
+            isSpeaking: isKuyaSpeaking,
+          });
+        } else {
+          const leftW = contentW * 0.64;
+          const rightX = sidePad + leftW + 24;
+          const rightW = contentW - leftW - 24;
+
+          let ly = safeTop + 12;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = '#99F6E4';
+          ctx.font = '700 16px system-ui, sans-serif';
+          ctx.fillText(current.eyebrow, sidePad, ly + 10);
+          ly += 34;
+
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = `700 ${titleFit.fontSize}px Fraunces, Georgia, serif`;
+          ctx.fillText('Pudno nga Epekto, Makita ti Amin', sidePad, ly + 22);
+          ly += 62;
+
+          const gap = 14;
+          const cardW = (leftW - gap) / 2;
+          const cardH = Math.min(132, (safeBottom - ly - 32 - gap) / 2);
+          stats.forEach((st, idx) => {
+            const x = sidePad + (idx % 2) * (cardW + gap);
+            const cy = ly + Math.floor(idx / 2) * (cardH + gap);
+            ctx.fillStyle = 'rgba(255,255,255,0.12)';
+            ctx.strokeStyle = `rgba(94, 234, 212, ${0.32 + 0.28 * tickPulse})`;
+            ctx.lineWidth = 2;
+            drawRoundedRect(ctx, x, cy, cardW, cardH, 20);
+            ctx.fill();
+            ctx.stroke();
+
+            ctx.save();
+            drawRoundedRect(ctx, x, cy, cardW, cardH, 20);
+            ctx.clip();
+            ctx.fillStyle = '#5EEAD4';
+            ctx.fillRect(x, cy + cardH - 5, cardW * st.fill, 5);
+            ctx.restore();
+
+            ctx.textAlign = 'center';
+            ctx.fillStyle = '#D8F3DC';
+            ctx.font = '600 15px system-ui, sans-serif';
+            ctx.fillText(st.label, x + cardW / 2, cy + cardH * 0.3);
+            ctx.fillStyle = '#FFFFFF';
+            ctx.font = '700 36px Fraunces, Georgia, serif';
+            ctx.fillText(st.value, x + cardW / 2, cy + cardH * 0.65);
+          });
+
+          const kScale = Math.min(2.15, (safeH - 22) / 160, rightW / 155);
+          drawKuyaLakbayOnCanvas({
+            ctx,
+            cx: rightX + rightW / 2,
+            baseY: safeBottom - 10,
+            scale: kScale,
+            outfit: kuyaOutfit,
+            action: 'recycle',
+            time: clampedT,
+            isSpeaking: isKuyaSpeaking,
+          });
+        }
+      }
+
+      // ─── KUYA 4: LIVING TREE GROWTH ──────────────────────────────────
+      else if (current.id === 'kuya_grow') {
+        const bg = ctx.createLinearGradient(0, 0, w, h);
+        bg.addColorStop(0, '#0C241B');
+        bg.addColorStop(0.55, '#1B4332');
+        bg.addColorStop(1, '#0F766E');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, w, h);
+        drawParticles(ctx, w, h, clampedT, 0.85);
+
+        const treeStageP = Math.min(1, p * 1.15);
+
+        if (portrait) {
+          let cursorY = safeTop + 10;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = '#99F6E4';
+          ctx.font = '700 17px system-ui, sans-serif';
+          ctx.fillText(current.eyebrow, w / 2, cursorY + 12);
+          cursorY += 36;
+
+          const titleFit = fitWrappedFont(
+            ctx,
+            current.headline,
+            (sz) => `700 ${sz}px Fraunces, Georgia, serif`,
+            contentW * 0.92,
+            54,
+            32,
+            2
+          );
+          const tLH = titleFit.fontSize * 1.1;
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = `700 ${titleFit.fontSize}px Fraunces, Georgia, serif`;
+          titleFit.lines.forEach((line, i) => ctx.fillText(line, w / 2, cursorY + tLH * i + tLH / 2));
+          cursorY += titleFit.lines.length * tLH + 14;
+
+          ctx.fillStyle = '#D8F3DC';
+          ctx.font = 'italic 500 21px Fraunces, Georgia, serif';
+          ctx.fillText('“Maysa a bukel, maysa a namnama.”', w / 2, cursorY + 10);
+
+          const stageY = safeBottom - 16;
+          drawGrowingTreeVector(ctx, w / 2 + 120, stageY - 12, Math.min(1.38, (safeBottom - cursorY) / 310), treeStageP);
+          drawKuyaLakbayOnCanvas({
+            ctx,
+            cx: w / 2 - 115,
+            baseY: stageY,
+            scale: Math.min(1.92, (safeBottom - cursorY) / 235),
+            outfit: kuyaOutfit,
+            action: 'plant',
+            time: clampedT,
+            isSpeaking: isKuyaSpeaking,
+            suppressGroundProp: true,
+          });
+        } else {
+          const leftW = contentW * 0.44;
+          let ly = safeTop + Math.max(0, (safeH - 180) / 2);
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = '#99F6E4';
+          ctx.font = '700 16px system-ui, sans-serif';
+          ctx.fillText(current.eyebrow, sidePad, ly + 10);
+          ly += 38;
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = '700 50px Fraunces, Georgia, serif';
+          ctx.fillText('Plant a Seed.', sidePad, ly + 26);
+          ctx.fillText('Grow Your Tree.', sidePad, ly + 82);
+          ly += 126;
+          ctx.fillStyle = '#D8F3DC';
+          ctx.font = 'italic 500 22px Fraunces, Georgia, serif';
+          ctx.fillText('“Maysa a bukel, maysa a namnama.”', sidePad, ly + 12);
+
+          const stageBaseY = safeBottom - 16;
+          drawGrowingTreeVector(ctx, sidePad + leftW + 390, stageBaseY - 10, 1.45, treeStageP);
+          drawKuyaLakbayOnCanvas({
+            ctx,
+            cx: sidePad + leftW + 175,
+            baseY: stageBaseY,
+            scale: 1.9,
+            outfit: kuyaOutfit,
+            action: 'plant',
+            time: clampedT,
+            isSpeaking: isKuyaSpeaking,
+            suppressGroundProp: true,
+          });
+        }
+      }
+
+      // ─── KUYA 5: SIGNATURE FINALE — WATERING THE UGAT NG LAKBAY LOGO ─
+      else if (current.id === 'kuya_finale') {
+        const bg = ctx.createLinearGradient(0, 0, w, h);
+        bg.addColorStop(0, '#0A2218');
+        bg.addColorStop(0.5, '#1B4332');
+        bg.addColorStop(1, '#0F766E');
+        ctx.fillStyle = bg;
+        ctx.fillRect(0, 0, w, h);
+        drawParticles(ctx, w, h, clampedT, 0.9);
+
+        // Sprout drinks water smoothly across the finale!
+        const waterGrowth = Math.max(0, Math.min(1, (localT - 0.5) / 5.2));
+        const revealAlpha = Math.max(0, Math.min(1, (localT - 0.25) / 0.85));
+        const pulse = 1 + Math.sin(clampedT * 3.6) * 0.035;
+
+        if (portrait) {
+          let cursorY = safeTop + 6;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+
+          // Eyebrow
+          ctx.fillStyle = '#99F6E4';
+          ctx.font = '700 17px system-ui, sans-serif';
+          ctx.fillText(current.eyebrow, w / 2, cursorY + 12);
+          cursorY += 36;
+
+          // Stage: Kuya Lakbay on the left watering the circular Ugat ng Lakbay logo plant on the right!
+          const logoR = 96;
+          const stageH = 268;
+          const logoCx = w / 2 + 108;
+          const logoCy = cursorY + 132;
+          const kCx = w / 2 - 122;
+          const kBaseY = cursorY + stageH - 8;
+
+          drawUgatLogoEmblem({
+            ctx,
+            cx: logoCx,
+            cy: logoCy,
+            radius: logoR,
+            growthProgress: waterGrowth,
+            time: clampedT,
+          });
+
+          const spout = drawKuyaLakbayOnCanvas({
+            ctx,
+            cx: kCx,
+            baseY: kBaseY,
+            scale: 1.48,
+            outfit: kuyaOutfit,
+            action: 'water',
+            time: clampedT,
+            isSpeaking: isKuyaSpeaking,
+            suppressGroundProp: true,
+          });
+
+          if (spout) {
+            drawWateringStream({
+              ctx,
+              fromX: spout.x,
+              fromY: spout.y,
+              toX: logoCx,
+              toY: logoCy + 10,
+              time: clampedT,
+              intensity: Math.min(1, localT * 1.6),
+            });
+          }
+
+          cursorY += stageH + 6;
+
+          // Prominent Ugat ng Lakbay Wordmark Reveal!
+          ctx.save();
+          ctx.globalAlpha = revealAlpha;
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = '700 50px Fraunces, Georgia, serif';
+          ctx.fillText(settings.appName || 'Ugat ng Lakbay', w / 2, cursorY + 26);
+          cursorY += 56;
+
+          ctx.fillStyle = '#D8F3DC';
+          ctx.font = 'italic 500 20px Fraunces, Georgia, serif';
+          ctx.fillText('Every step leaves a root. Every root builds a future.', w / 2, cursorY + 10);
+          cursorY += 38;
+          ctx.restore();
+
+          // URL pinned neatly above safeBottom
+          const urlFit = fitWrappedFont(ctx, safeQrUrl, (sz) => `600 ${sz}px system-ui, sans-serif`, contentW, 16, 12, 1);
+          const urlY = safeBottom - 12;
+
+          // Compact scannable QR card in the exact remaining vertical space
+          const availQrH = Math.max(190, urlY - 22 - cursorY);
+          const pad = 16;
+          const ctaH = 44;
+          const qrSize = Math.max(145, Math.min(255, availQrH - pad * 2 - ctaH));
+          const cardW = qrSize + pad * 2;
+          const cardH = qrSize + pad * 2 + ctaH;
+          const cardX = (w - cardW) / 2;
+          const cardY = cursorY + (availQrH - cardH) / 2;
+
+          ctx.save();
+          ctx.shadowColor = 'rgba(0,0,0,0.34)';
+          ctx.shadowBlur = 28;
+          ctx.shadowOffsetY = 10;
+          ctx.fillStyle = '#FFFFFF';
+          drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 24);
+          ctx.fill();
+          ctx.restore();
+
+          if (qrCanvasRef.current) {
+            ctx.imageSmoothingEnabled = false;
+            ctx.drawImage(qrCanvasRef.current, cardX + pad, cardY + pad, qrSize, qrSize);
+            ctx.imageSmoothingEnabled = true;
+          }
+
+          ctx.save();
+          ctx.translate(w / 2, cardY + pad + qrSize + ctaH / 2 + 2);
+          ctx.scale(pulse, pulse);
+          const pillW = Math.min(cardW - 22, 224);
+          ctx.fillStyle = '#1B4332';
+          drawRoundedRect(ctx, -pillW / 2, -16, pillW, 32, 16);
+          ctx.fill();
+          ctx.fillStyle = '#D8F3DC';
+          ctx.font = '800 13px system-ui, sans-serif';
+          ctx.fillText('SCAN NOW · UMAY KAYON!', 0, 0);
+          ctx.restore();
+
+          ctx.fillStyle = '#D8F3DC';
+          ctx.font = `600 ${urlFit.fontSize}px system-ui, sans-serif`;
+          ctx.fillText(urlFit.lines[0] ?? safeQrUrl, w / 2, urlY);
+        } else {
+          // Landscape 2-column: Left = Kuya watering the big Ugat ng Lakbay logo + Wordmark | Right = QR
+          const leftW = contentW * 0.6;
+          const rightX = sidePad + leftW + 34;
+          const rightW = contentW - leftW - 34;
+
+          const logoR = 112;
+          const logoCx = sidePad + leftW * 0.67;
+          const logoCy = safeTop + safeH * 0.36;
+          const kCx = sidePad + leftW * 0.27;
+          const kBaseY = logoCy + 128;
+
+          drawUgatLogoEmblem({
+            ctx,
+            cx: logoCx,
+            cy: logoCy,
+            radius: logoR,
+            growthProgress: waterGrowth,
+            time: clampedT,
+          });
+
+          const spout = drawKuyaLakbayOnCanvas({
+            ctx,
+            cx: kCx,
+            baseY: kBaseY,
+            scale: 1.56,
+            outfit: kuyaOutfit,
+            action: 'water',
+            time: clampedT,
+            isSpeaking: isKuyaSpeaking,
+            suppressGroundProp: true,
+          });
+
+          if (spout) {
+            drawWateringStream({
+              ctx,
+              fromX: spout.x,
+              fromY: spout.y,
+              toX: logoCx,
+              toY: logoCy + 12,
+              time: clampedT,
+              intensity: Math.min(1, localT * 1.6),
+            });
+          }
+
+          // Official Wordmark proudly beneath the watered logo!
+          const brandCenterX = sidePad + leftW / 2;
+          const wordmarkY = Math.min(safeBottom - 54, kBaseY + 42);
+          ctx.save();
+          ctx.globalAlpha = revealAlpha;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = '700 48px Fraunces, Georgia, serif';
+          ctx.fillText(settings.appName || 'Ugat ng Lakbay', brandCenterX, wordmarkY);
+          ctx.fillStyle = '#D8F3DC';
+          ctx.font = 'italic 500 19px Fraunces, Georgia, serif';
+          ctx.fillText('Every step leaves a root. Every root builds a future.', brandCenterX, wordmarkY + 34);
+          ctx.restore();
+
+          // Right column: Ilocano CTA + Scannable QR Card
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          const qrCenterX = rightX + rightW / 2;
+
+          const pad = 18;
+          const ctaH = 48;
+          const headerH = 68;
+          const urlH = 26;
+          const qrSize = Math.max(160, Math.min(278, rightW - pad * 2, safeH - headerH - urlH - pad * 2 - ctaH - 18));
+          const cardW = qrSize + pad * 2;
+          const cardH = qrSize + pad * 2 + ctaH;
+          const totalRightH = headerH + cardH + 16 + urlH;
+          const ry = safeTop + Math.max(0, (safeH - totalRightH) / 2);
+
+          ctx.fillStyle = '#99F6E4';
+          ctx.font = '700 15px system-ui, sans-serif';
+          ctx.fillText(current.eyebrow, qrCenterX, ry + 12);
+          ctx.fillStyle = '#FFFFFF';
+          ctx.font = '700 32px Fraunces, Georgia, serif';
+          ctx.fillText('Agyamanak Unay!', qrCenterX, ry + 44);
+
+          const cardX = qrCenterX - cardW / 2;
+          const cardY = ry + headerH;
+          ctx.save();
+          ctx.shadowColor = 'rgba(0,0,0,0.34)';
+          ctx.shadowBlur = 28;
+          ctx.shadowOffsetY = 10;
+          ctx.fillStyle = '#FFFFFF';
+          drawRoundedRect(ctx, cardX, cardY, cardW, cardH, 24);
+          ctx.fill();
+          ctx.restore();
+
+          if (qrCanvasRef.current) {
+            ctx.imageSmoothingEnabled = false;
+            ctx.drawImage(qrCanvasRef.current, cardX + pad, cardY + pad, qrSize, qrSize);
+            ctx.imageSmoothingEnabled = true;
+          }
+
+          ctx.save();
+          ctx.translate(qrCenterX, cardY + pad + qrSize + ctaH / 2);
+          ctx.scale(pulse, pulse);
+          const pillW = Math.min(cardW - 24, 232);
+          ctx.fillStyle = '#1B4332';
+          drawRoundedRect(ctx, -pillW / 2, -16, pillW, 32, 16);
+          ctx.fill();
+          ctx.fillStyle = '#D8F3DC';
+          ctx.font = '800 13px system-ui, sans-serif';
+          ctx.fillText('SCAN NOW · SIGN UP', 0, 0);
+          ctx.restore();
+
+          const urlFit = fitWrappedFont(ctx, safeQrUrl, (sz) => `600 ${sz}px system-ui, sans-serif`, rightW, 14, 11, 2);
+          ctx.fillStyle = 'rgba(255,255,255,0.82)';
+          ctx.font = `600 ${urlFit.fontSize}px system-ui, sans-serif`;
+          ctx.fillText(urlFit.lines[0] ?? safeQrUrl, qrCenterX, cardY + cardH + 22);
+        }
+      }
+
+      // ─── SCENE 0: HOOK (CLASSIC EDITION) ─────────────────────────────
+      else if (current.id === 'hook') {
         drawCoverImage(ctx, imgs.hero, w, h, 1.04 + p * 0.07, 0, -0.02 * p);
         const grad = ctx.createLinearGradient(0, 0, 0, h);
         grad.addColorStop(0, 'rgba(10, 30, 22, 0.74)');
@@ -1852,7 +2832,12 @@ export function PromoVideoModal({
       ctx.restore();
 
       // ─── Subtle Top Watermark + Bottom Progress Bar ──────────────────
-      if (current.id !== 'hook' && current.id !== 'qr') {
+      if (
+        current.id !== 'hook' &&
+        current.id !== 'qr' &&
+        current.id !== 'kuya_welcome' &&
+        current.id !== 'kuya_finale'
+      ) {
         ctx.textAlign = 'left';
         ctx.textBaseline = 'middle';
         ctx.fillStyle = 'rgba(255, 255, 255, 0.88)';
@@ -1866,7 +2851,17 @@ export function PromoVideoModal({
       ctx.fillStyle = '#5EEAD4';
       ctx.fillRect(0, h - 7, w * progress, 7);
     },
-    [dimensions, totalDuration, sceneTimeline, settings.appName, settings.tagline, metrics, safeQrUrl]
+    [
+      dimensions,
+      totalDuration,
+      sceneTimeline,
+      settings.appName,
+      settings.tagline,
+      metrics,
+      safeQrUrl,
+      kuyaOutfit,
+      hasEmbeddedVoice,
+    ]
   );
 
   // Immediately re-render after canvas dimensions switch between portrait & landscape
@@ -1899,7 +2894,11 @@ export function PromoVideoModal({
             : `Generating natural voice ${i + 1} / ${scenes.length}...`
         );
         const stylePrompt =
-          accent === 'en-PH'
+          edition === 'kuya' && accent === 'en-PH'
+            ? 'Warm, charismatic young Filipino man from Ilocos Sur speaking as Kuya Lakbay, the friendly mascot inviting his townmates. Authentic Philippine English accent with natural, proud Ilocano pronunciation of phrases like "Naimbag nga aldaw", "kakabsat", "Agkaykaysa tayo", "Nalaka laeng", "Maysa a bukel", "Umay kayon", "Agyamanak unay", and "Ugat ng Lakbay". Relaxed human pacing, gentle smile in voice, sincere warmth, and zero robotic stiffness.'
+            : edition === 'kuya'
+            ? 'Warm, enthusiastic young male host speaking as Kuya Lakbay, inviting friends to join an environmental community app. Pronounce Ilocano greetings warmly and clearly ("Naimbag nga aldaw", "kakabsat", "nalaka laeng", "umay kayon", "agyamanak unay"). Natural human pacing and sincere friendliness.'
+            : accent === 'en-PH'
             ? 'Natural, authentic Filipino male accent speaking warm, clear Philippine English. Sounds like a genuine, charismatic young Filipino advocacy host from Luzon — natural Filipino pronunciation of names like Ugat ng Lakbay, Ilocos Sur, and barangay; relaxed syllable-timed rhythm; gentle breaths and pauses after commas and em-dashes; sincere, respectful, never caricatured, and zero robotic announcer stiffness.'
             : 'Genuine, warm, conversational male storyteller speaking naturally to a friend. Relaxed human pacing with natural breaths, soft pauses after commas and em-dashes, sincere warmth, and zero robotic announcer stiffness.';
         const { data, error } = await supabase.functions.invoke('generate-promo-voiceover', {
@@ -2121,6 +3120,7 @@ export function PromoVideoModal({
   const startPreviewLoop = useCallback(
     (startOffset: number) => {
       setElapsedSec(startOffset);
+      isPlayingOrRecordingRef.current = true;
       setIsPlaying(true);
       playStartWallRef.current = performance.now() - startOffset * 1000;
       activeSpeechSceneRef.current = -1;
@@ -2190,6 +3190,7 @@ export function PromoVideoModal({
   const handleDownloadVideo = async () => {
     if (isRecording || !canvasRef.current) return;
     stopAllPlayback();
+    isPlayingOrRecordingRef.current = true;
     setIsRecording(true);
     setElapsedSec(0);
 
@@ -2224,6 +3225,7 @@ export function PromoVideoModal({
           window.cancelAnimationFrame(rafRef.current);
           rafRef.current = null;
         }
+        isPlayingOrRecordingRef.current = false;
         setIsRecording(false);
         setIsPlaying(false);
 
@@ -2235,7 +3237,7 @@ export function PromoVideoModal({
 
         const link = document.createElement('a');
         link.href = url;
-        link.download = `ugat-ng-lakbay-promo-${format === '9:16' ? 'vertical' : 'widescreen'}.${ext}`;
+        link.download = `${edition === 'kuya' ? 'kuya-lakbay-ilocos-sur-invite' : 'ugat-ng-lakbay-promo'}-${format === '9:16' ? 'vertical' : 'widescreen'}.${ext}`;
         link.click();
 
         onNotify(
@@ -2266,6 +3268,7 @@ export function PromoVideoModal({
       };
       rafRef.current = window.requestAnimationFrame(tick);
     } catch {
+      isPlayingOrRecordingRef.current = false;
       setIsRecording(false);
       onNotify('Video recording is not supported in this browser. Try Chrome or Edge.');
     }
@@ -2409,7 +3412,7 @@ export function PromoVideoModal({
                   </p>
                   <a
                     href={recordedUrl}
-                    download={`ugat-ng-lakbay-promo-${format === '9:16' ? 'vertical' : 'widescreen'}.${recordedExt}`}
+                    download={`${edition === 'kuya' ? 'kuya-lakbay-ilocos-sur-invite' : 'ugat-ng-lakbay-promo'}-${format === '9:16' ? 'vertical' : 'widescreen'}.${recordedExt}`}
                     className="text-xs font-semibold text-[#0F766E] hover:underline"
                   >
                     Save again
@@ -2427,6 +3430,69 @@ export function PromoVideoModal({
 
           {/* Right: Controls */}
           <div className="lg:col-span-5 space-y-5">
+            {/* Edition Selector: Kuya Lakbay Invitation vs Classic Promo */}
+            <div className="space-y-2">
+              <label className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Video Edition
+              </label>
+              <div className="grid grid-cols-2 gap-2.5">
+                {([
+                  { id: 'kuya', title: 'Kuya Lakbay', sub: 'Ilocano invite + logo watering' },
+                  { id: 'classic', title: 'Classic Promo', sub: 'Advocacy feature showcase' },
+                ] as const).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    disabled={isRecording || isGeneratingVoice}
+                    onClick={() => {
+                      stopAllPlayback();
+                      setEdition(opt.id);
+                      setElapsedSec(0);
+                    }}
+                    className={`rounded-2xl border p-3 text-left transition-colors cursor-pointer ${
+                      edition === opt.id
+                        ? 'bg-[#ECFDF3] border-[#1B4332] text-[#1B4332]'
+                        : 'bg-white border-slate-200 hover:bg-slate-50 text-slate-700'
+                    }`}
+                  >
+                    <p className="text-sm font-semibold">{opt.title}</p>
+                    <p className="text-[11px] text-slate-500 mt-0.5">{opt.sub}</p>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Kuya Lakbay Outfit Switcher (only for Kuya Lakbay edition) */}
+            {edition === 'kuya' && (
+              <div className="space-y-2">
+                <label className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                  Kuya Lakbay Attire
+                </label>
+                <div className="grid grid-cols-3 gap-1.5 bg-slate-100 p-1 rounded-xl border border-slate-200">
+                  {MASCOT_OUTFITS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      disabled={isRecording}
+                      onClick={() => setKuyaOutfit(opt.id)}
+                      className={`min-h-[34px] px-2 rounded-lg text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                        kuyaOutfit === opt.id
+                          ? 'bg-white text-[#1B4332] shadow-xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="w-2.5 h-2.5 rounded-full border border-slate-300 shrink-0"
+                        style={{ backgroundColor: opt.swatchPrimary }}
+                      />
+                      <span className="truncate">{opt.shortLabel}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* Format Toggle */}
             <div className="space-y-2">
               <label className="text-xs font-bold uppercase tracking-wider text-slate-500">
@@ -2599,7 +3665,7 @@ export function PromoVideoModal({
             {/* Scene List */}
             <div className="space-y-1.5">
               <p className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                7 Full Scenes (Tap to Jump)
+                {scenes.length} Full Scenes (Tap to Jump)
               </p>
               <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
                 {sceneTimeline.map((sc) => {
