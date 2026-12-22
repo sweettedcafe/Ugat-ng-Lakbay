@@ -9,6 +9,7 @@ import {
   Shield,
   Sprout,
   Trees,
+  Users,
   X,
 } from 'lucide-react';
 import { CommunityPost, PublicVolunteerProfile } from '../types/advocacy';
@@ -181,6 +182,10 @@ export function VolunteerProfileModal({
                 {profile.fullName || 'Eco-Volunteer'}
               </h2>
               <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500">
+                <span className="inline-flex items-center gap-1">
+                  <Users className="w-3.5 h-3.5 text-[#0F766E]" />
+                  {profile.groupName?.trim() || 'Individual Volunteer'}
+                </span>
                 <span className="inline-flex items-center gap-1">
                   <MapPin className="w-3.5 h-3.5 text-[#0F766E]" />
                   {locationLabel}

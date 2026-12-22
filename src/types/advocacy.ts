@@ -9,6 +9,8 @@ export interface ImpactMetrics {
   lastUpdated: string;
 }
 
+export const INDIVIDUAL_VOLUNTEER_LABEL = 'No group / Individual volunteer';
+
 export interface ImpactLogEntry {
   id: string;
   timestamp: string;
@@ -18,6 +20,7 @@ export interface ImpactLogEntry {
   volunteersAdded: number;
   driveCompleted: boolean;
   note: string;
+  groupName?: string;
 }
 
 export interface DriveEvent {
@@ -38,6 +41,7 @@ export interface DriveEvent {
   assemblyPoint: string;
   bringItems: string;
   createdBy?: string | null;
+  leadGroup?: string;
   isCompleted?: boolean;
   trashCollectedKg?: number;
   seedlingsPlanted?: number;
@@ -102,6 +106,7 @@ export interface UserProfile {
   bio: string;
   municipality: string;
   barangay: string;
+  groupName?: string;
   avatarUrl: string | null;
   role: UserRole;
   totalTrashKg: number;
@@ -233,6 +238,7 @@ export interface PublicVolunteerProfile {
   bio: string;
   municipality: string;
   barangay: string;
+  groupName?: string;
   avatarUrl: string | null;
   role: UserRole;
   totalTrashKg: number;

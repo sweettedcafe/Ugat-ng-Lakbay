@@ -53,7 +53,34 @@ const STORAGE_KEYS = {
   communityComments: 'ugat_community_comments_v1',
   communityCommentReactions: 'ugat_community_comment_reactions_v1',
   treeWaterings: 'ugat_tree_waterings_v1',
+  volunteerGroups: 'ugat_volunteer_groups_v1',
 } as const;
+
+function isMissingColumnError(error: { code?: string; message?: string } | null | undefined): boolean {
+  if (!error) return false;
+  return (
+    error.code === '42703' ||
+    error.code === 'PGRST204' ||
+    /column .* does not exist|schema cache/i.test(error.message ?? '')
+  );
+}
+
+function cleanGroupName(value: string | null | undefined): string {
+  return (value ?? '').trim().slice(0, 120);
+}
+
+function mergeGroupNames(...lists: Array<Array<string | null | undefined>>): string[] {
+  const seen = new Map<string, string>();
+  for (const list of lists) {
+    for (const raw of list) {
+      const trimmed = cleanGroupName(raw);
+      if (!trimmed) continue;
+      const key = trimmed.toLowerCase();
+      if (!seen.has(key)) seen.set(key, trimmed);
+    }
+  }
+  return Array.from(seen.values()).sort((a, b) => a.localeCompare(b));
+}
 
 function readStorage<T>(key: string, fallback: T): T {
   try {
@@ -103,6 +130,7 @@ export interface QuickImpactInput {
   volunteersAdded: number;
   driveCompleted: boolean;
   note: string;
+  groupName?: string;
 }
 
 export interface RsvpInput {
@@ -181,6 +209,7 @@ export interface CreateEventInput {
   description: string;
   assemblyPoint: string;
   bringItems: string;
+  leadGroup?: string;
   imageUrl?: string;
 }
 
@@ -246,6 +275,9 @@ export function useAdvocacyStore(
   const [treeWaterings, setTreeWaterings] = useState<TreeWateringRecord[]>(() =>
     readStorage(STORAGE_KEYS.treeWaterings, [])
   );
+  const [volunteerGroups, setVolunteerGroups] = useState<string[]>(() =>
+    readStorage(STORAGE_KEYS.volunteerGroups, [])
+  );
   const [publicProfiles, setPublicProfiles] = useState<PublicVolunteerProfile[]>([]);
 
   const alertCallbackRef = useRef(onRealtimeAlert);
@@ -272,6 +304,7 @@ export function useAdvocacyStore(
     [communityCommentReactions]
   );
   useEffect(() => writeStorage(STORAGE_KEYS.treeWaterings, treeWaterings), [treeWaterings]);
+  useEffect(() => writeStorage(STORAGE_KEYS.volunteerGroups, volunteerGroups), [volunteerGroups]);
 
   const mapProfile = (row: Record<string, any>): UserProfile => ({
     id: row.id,
@@ -280,6 +313,7 @@ export function useAdvocacyStore(
     bio: row.bio ?? '',
     municipality: row.municipality ?? 'Vigan City',
     barangay: row.barangay ?? '',
+    groupName: cleanGroupName(row.group_name),
     avatarUrl: row.avatar_url ?? null,
     role: row.role === 'admin' ? 'admin' : 'volunteer_organizer',
     totalTrashKg: Number(row.total_trash_kg ?? 0),
@@ -302,13 +336,14 @@ export function useAdvocacyStore(
       cCommentReactsRes,
       publicProfilesRes,
       treeWateringsRes,
+      groupsRes,
     ] = await Promise.all([
       client.from('site_settings').select('*').eq('id', 1).maybeSingle(),
       client.from('events').select('*').order('event_date', { ascending: true }),
       activeUserId
         ? client.from('rsvps').select('*').order('created_at', { ascending: false })
         : Promise.resolve({ data: [] as Record<string, any>[], error: null }),
-      client.from('impact_logs').select('*').order('created_at', { ascending: false }).limit(20),
+      client.from('impact_logs').select('*').order('created_at', { ascending: false }).limit(200),
       client.from('notifications').select('*').order('created_at', { ascending: false }).limit(30),
       client.from('community_posts').select('*').order('created_at', { ascending: false }).limit(200),
       client.from('community_post_reactions').select('*'),
@@ -316,6 +351,7 @@ export function useAdvocacyStore(
       client.from('community_comment_reactions').select('*'),
       client.rpc('get_public_profiles'),
       client.from('volunteer_tree_waterings').select('*').order('created_at', { ascending: false }),
+      client.from('volunteer_groups').select('name').order('name', { ascending: true }),
     ]);
 
     if (settingsRes.data) {
@@ -377,6 +413,7 @@ export function useAdvocacyStore(
         assemblyPoint: e.assembly_point || e.location_name,
         bringItems: e.bring_items || 'Reusable water bottle, sun hat, and sturdy footwear',
         createdBy: e.created_by,
+        leadGroup: cleanGroupName(e.lead_group),
         isCompleted: Boolean(e.is_completed),
         trashCollectedKg: Number(e.trash_collected_kg ?? 0),
         seedlingsPlanted: Number(e.seedlings_planted ?? 0),
@@ -419,6 +456,7 @@ export function useAdvocacyStore(
         volunteersAdded: Number(l.volunteers_added || 0),
         driveCompleted: Boolean(l.drive_completed),
         note: l.note || '',
+        groupName: cleanGroupName(l.group_name),
       }));
       setLogs(mappedLogs);
 
@@ -528,12 +566,31 @@ export function useAdvocacyStore(
           bio: p.bio || '',
           municipality: p.municipality || 'Ilocos Sur',
           barangay: p.barangay || '',
+          groupName: cleanGroupName(p.group_name),
           avatarUrl: isSafeImageSrc(p.avatar_url) ? p.avatar_url : null,
           role: p.role === 'admin' ? 'admin' : 'volunteer_organizer',
           totalTrashKg: Number(p.total_trash_kg ?? 0),
           totalSeedlingsPlanted: Number(p.total_seedlings_planted ?? 0),
           createdAt: p.created_at || undefined,
         }))
+      );
+    }
+
+    if (groupsRes.data && !groupsRes.error) {
+      const dbGroups = (groupsRes.data as Array<{ name?: string }>).map((g) => g.name ?? '');
+      setVolunteerGroups((prev) =>
+        mergeGroupNames(
+          dbGroups,
+          prev,
+          mappedEvents.map((e) => e.leadGroup)
+        )
+      );
+    } else if (mappedEvents.length > 0) {
+      setVolunteerGroups((prev) =>
+        mergeGroupNames(
+          prev,
+          mappedEvents.map((e) => e.leadGroup)
+        )
       );
     }
 
@@ -860,6 +917,15 @@ export function useAdvocacyStore(
           });
         }
       )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'volunteer_groups' },
+        () => {
+          client.auth.getSession().then(({ data }) => {
+            loadSupabaseData(data.session?.user?.id ?? null);
+          });
+        }
+      )
       .subscribe();
 
     return () => {
@@ -953,26 +1019,46 @@ export function useAdvocacyStore(
 
   const updateCurrentProfile = useCallback(
     async (
-      patch: Partial<Pick<UserProfile, 'fullName' | 'bio' | 'municipality' | 'barangay' | 'avatarUrl'>>
+      patch: Partial<
+        Pick<UserProfile, 'fullName' | 'bio' | 'municipality' | 'barangay' | 'groupName' | 'avatarUrl'>
+      >
     ) => {
       if (!currentUser) return;
-      setCurrentUser((prev) => (prev ? { ...prev, ...patch } : prev));
+      const cleanPatch = {
+        ...patch,
+        ...(patch.groupName !== undefined ? { groupName: cleanGroupName(patch.groupName) } : {}),
+      };
+      setCurrentUser((prev) => (prev ? { ...prev, ...cleanPatch } : prev));
       setUsers((prev) =>
-        prev.map((u) => (u.id === currentUser.id ? { ...u, ...patch } : u))
+        prev.map((u) => (u.id === currentUser.id ? { ...u, ...cleanPatch } : u))
       );
+      setPublicProfiles((prev) =>
+        prev.map((p) => (p.id === currentUser.id ? { ...p, ...cleanPatch } : p))
+      );
+      if (cleanPatch.groupName) {
+        setVolunteerGroups((prev) => mergeGroupNames(prev, [cleanPatch.groupName]));
+      }
 
       if (isSupabaseConfigured && supabase) {
-        await supabase
+        const updatePayload: Record<string, unknown> = {
+          full_name: cleanPatch.fullName,
+          bio: cleanPatch.bio,
+          municipality: cleanPatch.municipality,
+          barangay: cleanPatch.barangay,
+          avatar_url: cleanPatch.avatarUrl,
+          updated_at: new Date().toISOString(),
+        };
+        if (cleanPatch.groupName !== undefined) {
+          updatePayload.group_name = cleanPatch.groupName;
+        }
+        const { error } = await supabase
           .from('profiles')
-          .update({
-            full_name: patch.fullName,
-            bio: patch.bio,
-            municipality: patch.municipality,
-            barangay: patch.barangay,
-            avatar_url: patch.avatarUrl,
-            updated_at: new Date().toISOString(),
-          })
+          .update(updatePayload)
           .eq('id', currentUser.id);
+        if (error && isMissingColumnError(error)) {
+          delete updatePayload.group_name;
+          await supabase.from('profiles').update(updatePayload).eq('id', currentUser.id);
+        }
       }
     },
     [currentUser]
@@ -995,6 +1081,7 @@ export function useAdvocacyStore(
 
   const logQuickImpact = useCallback(
     async (input: QuickImpactInput) => {
+      const cleanedGroup = cleanGroupName(input.groupName);
       const entry: ImpactLogEntry = {
         id: `log-${Date.now()}`,
         timestamp: new Date().toISOString(),
@@ -1004,6 +1091,7 @@ export function useAdvocacyStore(
         volunteersAdded: Math.max(0, input.volunteersAdded),
         driveCompleted: input.driveCompleted,
         note: input.note.trim() || 'Live impact tally logged on site.',
+        groupName: cleanedGroup,
       };
 
       setMetrics((prev) => ({
@@ -1013,10 +1101,13 @@ export function useAdvocacyStore(
         drivesCompleted: prev.drivesCompleted + (entry.driveCompleted ? 1 : 0),
         lastUpdated: entry.timestamp,
       }));
-      setLogs((prev) => [entry, ...prev].slice(0, 20));
+      setLogs((prev) => [entry, ...prev].slice(0, 200));
+      if (cleanedGroup) {
+        setVolunteerGroups((prev) => mergeGroupNames(prev, [cleanedGroup]));
+      }
 
       if (isSupabaseConfigured && supabase && currentUser) {
-        await supabase.from('impact_logs').insert({
+        const insertPayload: Record<string, unknown> = {
           location: entry.location,
           trash_kg_added: entry.trashKgAdded,
           seedlings_added: entry.seedlingsAdded,
@@ -1024,7 +1115,13 @@ export function useAdvocacyStore(
           drive_completed: entry.driveCompleted,
           note: entry.note,
           logged_by: currentUser.id,
-        });
+          group_name: cleanedGroup,
+        };
+        const { error } = await supabase.from('impact_logs').insert(insertPayload);
+        if (error && isMissingColumnError(error)) {
+          delete insertPayload.group_name;
+          await supabase.from('impact_logs').insert(insertPayload);
+        }
       }
       return entry;
     },
@@ -1140,29 +1237,50 @@ export function useAdvocacyStore(
   const createEvent = useCallback(
     async (input: CreateEventInput): Promise<DriveEvent | null> => {
       if (!currentUser) return null;
+      const cleanedLeadGroup = cleanGroupName(input.leadGroup);
+      if (cleanedLeadGroup) {
+        setVolunteerGroups((prev) => mergeGroupNames(prev, [cleanedLeadGroup]));
+      }
 
       if (isSupabaseConfigured && supabase) {
-        const { data, error } = await supabase
+        const insertPayload: Record<string, unknown> = {
+          title: input.title.trim(),
+          category: uiCategoryToDb(input.category),
+          event_date: input.isoDate,
+          end_time: input.timeLabel.trim() || '6:00 AM – 9:30 AM',
+          location_name: input.location.trim(),
+          municipality: input.municipality.trim(),
+          assembly_point: input.assemblyPoint.trim() || input.location.trim(),
+          bring_items: input.bringItems.trim() || 'Reusable water bottle, sun hat, and sturdy footwear',
+          latitude: input.latitude,
+          longitude: input.longitude,
+          max_volunteers: Math.max(5, input.totalSpots),
+          description: input.description.trim(),
+          created_by: currentUser.id,
+          lead_group: cleanedLeadGroup,
+        };
+
+        let { data, error } = await supabase
           .from('events')
-          .insert({
-            title: input.title.trim(),
-            category: uiCategoryToDb(input.category),
-            event_date: input.isoDate,
-            end_time: input.timeLabel.trim() || '6:00 AM – 9:30 AM',
-            location_name: input.location.trim(),
-            municipality: input.municipality.trim(),
-            assembly_point: input.assemblyPoint.trim() || input.location.trim(),
-            bring_items: input.bringItems.trim() || 'Reusable water bottle, sun hat, and sturdy footwear',
-            latitude: input.latitude,
-            longitude: input.longitude,
-            max_volunteers: Math.max(5, input.totalSpots),
-            description: input.description.trim(),
-            created_by: currentUser.id,
-          })
+          .insert(insertPayload)
           .select('*')
           .single();
 
+        if (error && isMissingColumnError(error)) {
+          delete insertPayload.lead_group;
+          const retry = await supabase.from('events').insert(insertPayload).select('*').single();
+          data = retry.data;
+          error = retry.error;
+        }
+
         if (error || !data) throw error ?? new Error('Unable to create drive.');
+        if (cleanedLeadGroup) {
+          // Safe best-effort registration in case DB trigger isn't installed yet
+          await supabase
+            .from('volunteer_groups')
+            .insert({ name: cleanedLeadGroup, created_by: currentUser.id })
+            .then(() => undefined, () => undefined);
+        }
         await loadSupabaseData(currentUser.id);
         return {
           id: data.id,
@@ -1186,6 +1304,7 @@ export function useAdvocacyStore(
           assemblyPoint: data.assembly_point,
           bringItems: data.bring_items,
           createdBy: data.created_by,
+          leadGroup: cleanGroupName(data.lead_group) || cleanedLeadGroup,
         };
       }
 
@@ -1212,6 +1331,7 @@ export function useAdvocacyStore(
         assemblyPoint: input.assemblyPoint.trim() || input.location.trim(),
         bringItems: input.bringItems.trim() || 'Reusable water bottle, sun hat, and sturdy footwear',
         createdBy: currentUser.id,
+        leadGroup: cleanedLeadGroup,
         isCompleted: false,
         trashCollectedKg: 0,
         seedlingsPlanted: 0,
@@ -1310,6 +1430,7 @@ export function useAdvocacyStore(
         volunteersAdded: 0,
         driveCompleted: !target.isCompleted,
         note: `Completion log for ${target.title}.`,
+        groupName: cleanGroupName(target.leadGroup),
       });
       return true;
     },
@@ -2307,6 +2428,19 @@ export function useAdvocacyStore(
     [partnerInquiries]
   );
 
+  const availableGroups = useMemo(
+    () =>
+      mergeGroupNames(
+        volunteerGroups,
+        events.map((e) => e.leadGroup),
+        logs.map((l) => l.groupName),
+        publicProfiles.map((p) => p.groupName),
+        users.map((u) => u.groupName),
+        [currentUser?.groupName]
+      ),
+    [volunteerGroups, events, logs, publicProfiles, users, currentUser?.groupName]
+  );
+
   return {
     metrics,
     events,
@@ -2328,6 +2462,7 @@ export function useAdvocacyStore(
     communityCommentReactions,
     treeWaterings,
     publicProfiles,
+    availableGroups,
     isSupabaseConfigured,
     signInWithGoogle,
     signOut,

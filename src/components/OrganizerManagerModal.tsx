@@ -1,7 +1,7 @@
 import { ChangeEvent, FormEvent, useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
-import { Camera, CheckCircle2, MapPin, PlusCircle, Share2, Trash2, X } from 'lucide-react';
+import { Camera, CheckCircle2, MapPin, PlusCircle, Share2, Trash2, Users, X } from 'lucide-react';
 import { ILOCOS_SUR_MUNICIPALITIES } from '../data/seedData';
 import { CreateEventInput } from '../hooks/useAdvocacyStore';
 import { DriveCategory, DriveEvent, UserProfile } from '../types/advocacy';
@@ -9,6 +9,7 @@ import { DriveCategory, DriveEvent, UserProfile } from '../types/advocacy';
 interface OrganizerManagerModalProps {
   isOpen: boolean;
   events: DriveEvent[];
+  availableGroups: string[];
   currentUser: UserProfile | null;
   onClose: () => void;
   onCreateEvent: (input: CreateEventInput) => Promise<DriveEvent | null>;
@@ -30,6 +31,7 @@ interface OrganizerManagerModalProps {
 export function OrganizerManagerModal({
   isOpen,
   events,
+  availableGroups,
   currentUser,
   onClose,
   onCreateEvent,
@@ -44,6 +46,7 @@ export function OrganizerManagerModal({
 
   const [title, setTitle] = useState('');
   const [category, setCategory] = useState<DriveCategory>('Coastal Cleanup');
+  const [leadGroup, setLeadGroup] = useState('');
   const [isoDate, setIsoDate] = useState('2027-03-14');
   const [timeLabel, setTimeLabel] = useState('6:00 AM – 9:30 AM');
   const [municipality, setMunicipality] = useState('Vigan City');
@@ -69,8 +72,12 @@ export function OrganizerManagerModal({
   const pickerMapRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!isOpen) setJustCreated(null);
-  }, [isOpen]);
+    if (!isOpen) {
+      setJustCreated(null);
+    } else if (currentUser?.groupName && !leadGroup) {
+      setLeadGroup(currentUser.groupName);
+    }
+  }, [isOpen, currentUser?.groupName]);
 
   useEffect(() => {
     if (!isOpen || tab !== 'create' || justCreated || !pickerMapRef.current) return;
@@ -165,14 +172,20 @@ export function OrganizerManagerModal({
           'Community-led drive protecting Ilocos Sur coastlines and green buffers.',
         assemblyPoint,
         bringItems: 'Reusable water bottle, sun protection, and sturdy footwear',
+        leadGroup: leadGroup.trim(),
       });
 
       if (created) {
-        onNotify(`Created "${created.title}" and its group chat!`);
+        onNotify(
+          created.leadGroup
+            ? `Created "${created.title}" led by ${created.leadGroup} — group added to the volunteer list!`
+            : `Created "${created.title}" and its group chat!`
+        );
         setTitle('');
         setLocation('');
         setAssemblyPoint('');
         setDescription('');
+        setLeadGroup(currentUser.groupName || '');
         setJustCreated(created);
       }
     } catch (err: unknown) {
@@ -293,7 +306,17 @@ export function OrganizerManagerModal({
               Drive Published!
             </h4>
             <p className="text-sm text-slate-600 max-w-sm mx-auto leading-relaxed">
-              <strong>{justCreated.title}</strong> is now live with its own private group chat. Share it on Facebook or Instagram to invite volunteers right away.
+              <strong>{justCreated.title}</strong>
+              {justCreated.leadGroup ? (
+                <>
+                  {' '}
+                  (led by <strong>{justCreated.leadGroup}</strong>)
+                </>
+              ) : null}{' '}
+              is now live with its own private group chat.
+              {justCreated.leadGroup
+                ? ' Your group is now available for volunteers to select in their profile!'
+                : ' Share it on Facebook or Instagram to invite volunteers right away.'}
             </p>
             <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
               <button
@@ -348,6 +371,37 @@ export function OrganizerManagerModal({
                   <option value="Tree/Mangrove Planting">Tree/Mangrove Planting</option>
                 </select>
               </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="drive-lead-group"
+                className="block text-xs font-medium text-slate-600 mb-1 flex items-center gap-1.5"
+              >
+                <Users className="w-3.5 h-3.5 text-[#0F766E]" />
+                <span>
+                  Lead Group / Organization{' '}
+                  <span className="text-slate-400 font-normal">(optional — leave blank for individual)</span>
+                </span>
+              </label>
+              <input
+                id="drive-lead-group"
+                type="text"
+                list="available-lead-groups"
+                maxLength={120}
+                value={leadGroup}
+                onChange={(e) => setLeadGroup(e.target.value)}
+                placeholder="e.g., SK Cabugao Youth, Bantay Eco Advocates"
+                className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 text-sm"
+              />
+              <datalist id="available-lead-groups">
+                {availableGroups.map((grp) => (
+                  <option key={grp} value={grp} />
+                ))}
+              </datalist>
+              <p className="mt-1 text-[11px] text-slate-500">
+                Any group name you enter is added to the volunteer group list so members can assign it to their profile and filter Measured Progress.
+              </p>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -552,6 +606,7 @@ export function OrganizerManagerModal({
                     <p className="text-sm font-semibold text-[#1B4332]">{evt.title}</p>
                     <p className="text-xs text-slate-500">
                       {evt.dateLabel} · {evt.municipality}
+                      {evt.leadGroup ? ` · Led by ${evt.leadGroup}` : ' · Individual-led'}
                     </p>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">

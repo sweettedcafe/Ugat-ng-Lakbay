@@ -32,6 +32,7 @@ create table if not exists public.profiles (
   bio text default '',
   municipality text default 'Vigan City',
   barangay text default '',
+  group_name text not null default '',
   avatar_url text,
   role public.user_role not null default 'volunteer_organizer',
   total_trash_kg numeric(10, 2) not null default 0,
@@ -39,6 +40,9 @@ create table if not exists public.profiles (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+-- Safe additive migration so existing DBs have group_name before RPC definitions
+alter table public.profiles add column if not exists group_name text not null default '';
 
 -- 2. Private Push Tokens (only readable by owner or admin)
 create table if not exists public.user_push_tokens (
@@ -58,6 +62,7 @@ create table if not exists public.events (
   end_time text default '6:00 AM – 9:30 AM',
   location_name text not null,
   municipality text not null,
+  lead_group text not null default '',
   assembly_point text default '',
   bring_items text default 'Reusable water bottle, sun hat, and sturdy footwear',
   latitude double precision not null check (latitude between -90 and 90),
@@ -73,6 +78,8 @@ create table if not exists public.events (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
+
+alter table public.events add column if not exists lead_group text not null default '';
 
 -- 4. RSVPs
 create table if not exists public.rsvps (
@@ -104,6 +111,7 @@ create table if not exists public.event_photos (
 create table if not exists public.impact_logs (
   id uuid primary key default gen_random_uuid(),
   location text not null,
+  group_name text not null default '',
   trash_kg_added numeric(10, 2) not null default 0 check (trash_kg_added >= 0),
   seedlings_added integer not null default 0 check (seedlings_added >= 0),
   volunteers_added integer not null default 0 check (volunteers_added >= 0),
@@ -112,6 +120,8 @@ create table if not exists public.impact_logs (
   logged_by uuid references public.profiles (id) on delete set null,
   created_at timestamptz not null default now()
 );
+
+alter table public.impact_logs add column if not exists group_name text not null default '';
 
 -- 7. Partner Inquiries (Host or Sponsor a Drive)
 create table if not exists public.partner_inquiries (
@@ -704,6 +714,7 @@ create policy "Users & Admins remove own comment reaction" on public.community_c
   for delete to authenticated using (user_id = auth.uid() or public.is_admin());
 
 -- Privacy-safe public volunteer profile directory (never exposes private email addresses)
+drop function if exists public.get_public_profiles();
 create or replace function public.get_public_profiles()
 returns table (
   id uuid,
@@ -711,6 +722,7 @@ returns table (
   bio text,
   municipality text,
   barangay text,
+  group_name text,
   avatar_url text,
   role public.user_role,
   total_trash_kg numeric,
@@ -728,6 +740,7 @@ as $$
     coalesce(p.bio, ''),
     coalesce(p.municipality, 'Ilocos Sur'),
     coalesce(p.barangay, ''),
+    coalesce(p.group_name, ''),
     p.avatar_url,
     p.role,
     coalesce(p.total_trash_kg, 0),
@@ -864,6 +877,79 @@ $$;
 
 revoke all on function public.delete_my_account() from public;
 grant execute on function public.delete_my_account() to authenticated;
+
+-- =====================================================================
+-- 14. VOLUNTEER GROUPS & ORGANIZATIONS (Lead Groups + Group Filtering)
+-- =====================================================================
+
+-- Safe additive columns on existing tables
+alter table public.profiles add column if not exists group_name text not null default '';
+alter table public.events add column if not exists lead_group text not null default '';
+alter table public.impact_logs add column if not exists group_name text not null default '';
+
+create index if not exists idx_profiles_group on public.profiles (group_name);
+create index if not exists idx_events_lead_group on public.events (lead_group);
+create index if not exists idx_impact_logs_group on public.impact_logs (group_name);
+
+-- Shared directory of volunteer groups / organizations
+create table if not exists public.volunteer_groups (
+  id uuid primary key default gen_random_uuid(),
+  name text not null check (char_length(trim(name)) between 1 and 120),
+  normalized_name text generated always as (lower(trim(name))) stored,
+  created_by uuid references public.profiles (id) on delete set null,
+  created_at timestamptz not null default now(),
+  unique (normalized_name)
+);
+
+alter table public.volunteer_groups enable row level security;
+
+drop policy if exists "Volunteer groups publicly readable" on public.volunteer_groups;
+create policy "Volunteer groups publicly readable" on public.volunteer_groups
+  for select using (true);
+
+drop policy if exists "Signed-in users can add volunteer groups" on public.volunteer_groups;
+create policy "Signed-in users can add volunteer groups" on public.volunteer_groups
+  for insert to authenticated with check (char_length(trim(name)) between 1 and 120);
+
+drop policy if exists "Admins delete volunteer groups" on public.volunteer_groups;
+create policy "Admins delete volunteer groups" on public.volunteer_groups
+  for delete to authenticated using (public.is_admin());
+
+-- Auto-register any lead group typed during drive creation or update
+create or replace function public.register_lead_group_from_event()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_name text := trim(coalesce(new.lead_group, ''));
+begin
+  if v_name <> '' then
+    insert into public.volunteer_groups (name, created_by)
+    values (v_name, new.created_by)
+    on conflict (normalized_name) do nothing;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_register_lead_group_from_event on public.events;
+create trigger trg_register_lead_group_from_event
+  after insert or update of lead_group on public.events
+  for each row execute function public.register_lead_group_from_event();
+
+-- Backfill any existing non-empty lead groups
+insert into public.volunteer_groups (name, created_by)
+select distinct on (lower(trim(lead_group))) trim(lead_group), created_by
+from public.events
+where trim(coalesce(lead_group, '')) <> ''
+on conflict (normalized_name) do nothing;
+
+do $$
+begin
+  alter publication supabase_realtime add table public.volunteer_groups;
+exception when duplicate_object then null; end $$;
 
 -- AFTER YOUR FIRST GOOGLE SIGN-IN, PROMOTE YOURSELF TO ADMIN:
 -- update public.profiles set role = 'admin' where email = 'baitajay25@gmail.com';

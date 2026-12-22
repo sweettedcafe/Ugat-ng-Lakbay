@@ -8,15 +8,17 @@ import {
   MessageCircle,
   ShieldCheck,
   Trash2,
+  Users,
   X,
 } from 'lucide-react';
 import { ILOCOS_SUR_MUNICIPALITIES } from '../data/seedData';
-import { RsvpRecord, UserProfile } from '../types/advocacy';
+import { INDIVIDUAL_VOLUNTEER_LABEL, RsvpRecord, UserProfile } from '../types/advocacy';
 import { LivingTreeCard, WaterableDriveItem } from './LivingTreeCard';
 
 interface ProfileModalProps {
   isOpen: boolean;
   user: UserProfile | null;
+  availableGroups: string[];
   rsvps: RsvpRecord[];
   treeWateringsCount: number;
   joinedDrivesCount: number;
@@ -24,7 +26,9 @@ interface ProfileModalProps {
   onWaterForDrive: (eventId: string) => Promise<{ ok: boolean; error?: string }>;
   onClose: () => void;
   onUpdateProfile: (
-    patch: Partial<Pick<UserProfile, 'fullName' | 'bio' | 'municipality' | 'barangay' | 'avatarUrl'>>
+    patch: Partial<
+      Pick<UserProfile, 'fullName' | 'bio' | 'municipality' | 'barangay' | 'groupName' | 'avatarUrl'>
+    >
   ) => Promise<void>;
   onUploadAvatar: (bucket: 'avatars', folder: string, file: File) => Promise<string>;
   onViewBadge: (rsvp: RsvpRecord) => void;
@@ -38,6 +42,7 @@ interface ProfileModalProps {
 export function ProfileModal({
   isOpen,
   user,
+  availableGroups,
   rsvps,
   treeWateringsCount,
   joinedDrivesCount,
@@ -57,6 +62,7 @@ export function ProfileModal({
   const [bio, setBio] = useState('');
   const [municipality, setMunicipality] = useState('Vigan City');
   const [barangay, setBarangay] = useState('');
+  const [groupName, setGroupName] = useState('');
   const [uploading, setUploading] = useState(false);
   const [avatarLightboxOpen, setAvatarLightboxOpen] = useState(false);
   const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
@@ -69,6 +75,7 @@ export function ProfileModal({
       setBio(user.bio);
       setMunicipality(user.municipality || 'Vigan City');
       setBarangay(user.barangay || '');
+      setGroupName(user.groupName || '');
     }
     if (!isOpen) {
       setAvatarLightboxOpen(false);
@@ -113,6 +120,7 @@ export function ProfileModal({
       bio: bio.trim(),
       municipality,
       barangay: barangay.trim(),
+      groupName: groupName.trim(),
     });
     onNotify('Profile updated.');
   };
@@ -129,6 +137,7 @@ export function ProfileModal({
         bio: user.bio,
         municipality: user.municipality,
         barangay: user.barangay,
+        groupName: user.groupName || INDIVIDUAL_VOLUNTEER_LABEL,
         totalTrashKg: user.totalTrashKg,
         totalSeedlingsPlanted: user.totalSeedlingsPlanted,
       },
@@ -197,6 +206,10 @@ export function ProfileModal({
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
               {user.role === 'admin' ? 'Admin' : 'Volunteer / Organizer'} · {user.email}
+            </p>
+            <p className="text-xs text-[#0F766E] font-medium mt-0.5 inline-flex items-center gap-1">
+              <Users className="w-3.5 h-3.5" />
+              <span>{user.groupName?.trim() || 'Individual Volunteer'}</span>
             </p>
           </div>
           <button
@@ -329,6 +342,46 @@ export function ProfileModal({
                   className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 text-sm text-slate-900"
                 />
               </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="profile-group-select"
+                className="block text-xs font-medium text-slate-600 mb-1"
+              >
+                Volunteer Group / Organization
+              </label>
+              <select
+                id="profile-group-select"
+                value={groupName}
+                onChange={(e) => setGroupName(e.target.value)}
+                className="w-full min-h-[44px] px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-sm text-slate-900"
+              >
+                <option value="">{INDIVIDUAL_VOLUNTEER_LABEL}</option>
+                {(() => {
+                  const normalizedExisting = new Set(
+                    availableGroups.map((g) => g.trim().toLowerCase())
+                  );
+                  const options = [...availableGroups];
+                  const trimmedCurrent = groupName.trim();
+                  if (
+                    trimmedCurrent &&
+                    !normalizedExisting.has(trimmedCurrent.toLowerCase())
+                  ) {
+                    options.unshift(trimmedCurrent);
+                  }
+                  return options.map((group) => (
+                    <option key={group} value={group}>
+                      {group}
+                    </option>
+                  ));
+                })()}
+              </select>
+              <p className="mt-1 text-[11px] text-slate-500">
+                Groups entered by drive organizers appear automatically here. Select{' '}
+                <span className="font-medium text-slate-600">{INDIVIDUAL_VOLUNTEER_LABEL}</span>{' '}
+                if you volunteer independently.
+              </p>
             </div>
 
             <div className="flex items-center justify-between pt-2">

@@ -1,21 +1,39 @@
-import { FormEvent, useState } from 'react';
+import { FormEvent, useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { QuickImpactInput } from '../hooks/useAdvocacyStore';
+import { INDIVIDUAL_VOLUNTEER_LABEL } from '../types/advocacy';
 
 interface QuickImpactModalProps {
   isOpen: boolean;
+  availableGroups: string[];
+  defaultGroupName?: string;
   onClose: () => void;
   onSave: (input: QuickImpactInput) => void;
 }
 
-export function QuickImpactModal({ isOpen, onClose, onSave }: QuickImpactModalProps) {
+export function QuickImpactModal({
+  isOpen,
+  availableGroups,
+  defaultGroupName = '',
+  onClose,
+  onSave,
+}: QuickImpactModalProps) {
   const [location, setLocation] = useState('');
+  const [groupChoice, setGroupChoice] = useState(defaultGroupName);
+  const [customGroup, setCustomGroup] = useState('');
   const [trashKg, setTrashKg] = useState('25');
   const [seedlings, setSeedlings] = useState('0');
   const [volunteers, setVolunteers] = useState('12');
   const [driveCompleted, setDriveCompleted] = useState(false);
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (isOpen) {
+      setGroupChoice(defaultGroupName || '');
+      setCustomGroup('');
+    }
+  }, [isOpen, defaultGroupName]);
 
   if (!isOpen) return null;
 
@@ -30,6 +48,9 @@ export function QuickImpactModal({ isOpen, onClose, onSave }: QuickImpactModalPr
       return;
     }
 
+    const resolvedGroup =
+      groupChoice === '__custom__' ? customGroup.trim() : groupChoice.trim();
+
     onSave({
       location: location.trim() || 'Ilocos Sur Community Drive',
       trashKgAdded: trashNum,
@@ -37,9 +58,12 @@ export function QuickImpactModal({ isOpen, onClose, onSave }: QuickImpactModalPr
       volunteersAdded: volunteersNum,
       driveCompleted,
       note,
+      groupName: resolvedGroup,
     });
 
     setLocation('');
+    setGroupChoice(defaultGroupName || '');
+    setCustomGroup('');
     setTrashKg('25');
     setSeedlings('0');
     setVolunteers('12');
@@ -99,6 +123,36 @@ export function QuickImpactModal({ isOpen, onClose, onSave }: QuickImpactModalPr
               placeholder="e.g., Brgy. Salomague Shore, Cabugao"
               className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 text-sm focus:outline-none focus:border-[#0F766E] focus:ring-2 focus:ring-[#0F766E]/20"
             />
+          </div>
+
+          <div>
+            <label htmlFor="log-group" className="block text-sm font-medium text-slate-700 mb-1.5">
+              Group / Organization
+            </label>
+            <select
+              id="log-group"
+              value={groupChoice}
+              onChange={(e) => setGroupChoice(e.target.value)}
+              className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 text-sm focus:outline-none focus:border-[#0F766E] focus:ring-2 focus:ring-[#0F766E]/20"
+            >
+              <option value="">{INDIVIDUAL_VOLUNTEER_LABEL}</option>
+              {availableGroups.map((grp) => (
+                <option key={grp} value={grp}>
+                  {grp}
+                </option>
+              ))}
+              <option value="__custom__">+ Add another group name</option>
+            </select>
+            {groupChoice === '__custom__' && (
+              <input
+                type="text"
+                maxLength={120}
+                value={customGroup}
+                onChange={(e) => setCustomGroup(e.target.value)}
+                placeholder="Type group or organization name"
+                className="mt-2 w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 text-sm focus:outline-none focus:border-[#0F766E] focus:ring-2 focus:ring-[#0F766E]/20"
+              />
+            )}
           </div>
 
           <div className="grid grid-cols-3 gap-3">

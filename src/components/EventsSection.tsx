@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Award, Calendar, Clock, MapPin, MessageCircle, Navigation, Share2, Trash2 } from 'lucide-react';
+import { Award, Calendar, Clock, MapPin, MessageCircle, Navigation, Share2, Trash2, Users } from 'lucide-react';
 import { getGoogleMapsDirectionsUrl } from '../lib/supabase';
 import { DriveEvent, RsvpRecord, UserProfile } from '../types/advocacy';
 import { ImageWithFallback } from './ImageWithFallback';
@@ -165,6 +165,12 @@ export function EventsSection({
                 )}
 
                 <dl className="mt-5 pt-4 border-t border-slate-100 space-y-2 text-sm text-slate-700">
+                  {event.leadGroup && (
+                    <div className="flex items-center gap-2.5">
+                      <Users className="w-4 h-4 text-[#0F766E] shrink-0" />
+                      <dd className="font-medium text-[#1B4332]">Led by {event.leadGroup}</dd>
+                    </div>
+                  )}
                   <div className="flex items-center gap-2.5">
                     <Calendar className="w-4 h-4 text-[#0F766E] shrink-0" />
                     <dd className="font-medium">{event.dateLabel}</dd>

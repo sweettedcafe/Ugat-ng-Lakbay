@@ -81,6 +81,7 @@ export default function App() {
     communityCommentReactions,
     treeWaterings,
     publicProfiles,
+    availableGroups,
     signInWithGoogle,
     signOut,
     deleteMyAccount,
@@ -295,6 +296,7 @@ export default function App() {
         bio: matchedUser.bio || '',
         municipality: matchedUser.municipality || 'Ilocos Sur',
         barangay: matchedUser.barangay || '',
+        groupName: matchedUser.groupName || '',
         avatarUrl: matchedUser.avatarUrl,
         role: matchedUser.role,
         totalTrashKg: matchedUser.totalTrashKg,
@@ -620,6 +622,9 @@ export default function App() {
             <ImpactDashboard
               metrics={metrics}
               logs={logs}
+              events={events}
+              publicProfiles={publicProfiles}
+              availableGroups={availableGroups}
               onOpenQuickLog={() => setQuickLogOpen(true)}
             />
 
@@ -676,6 +681,7 @@ export default function App() {
       <ProfileModal
         isOpen={profileModalOpen}
         user={currentUser}
+        availableGroups={availableGroups}
         rsvps={rsvps}
         treeWateringsCount={myTreeSummary.wateringsCount}
         joinedDrivesCount={myTreeSummary.joinedDrivesCount}
@@ -717,6 +723,7 @@ export default function App() {
       <OrganizerManagerModal
         isOpen={organizerModalOpen}
         events={events}
+        availableGroups={availableGroups}
         currentUser={currentUser}
         onClose={() => setOrganizerModalOpen(false)}
         onCreateEvent={createEvent}
@@ -751,6 +758,8 @@ export default function App() {
 
       <QuickImpactModal
         isOpen={quickLogOpen}
+        availableGroups={availableGroups}
+        defaultGroupName={currentUser?.groupName ?? ''}
         onClose={() => setQuickLogOpen(false)}
         onSave={async (input) => {
           const entry = await logQuickImpact(input);
