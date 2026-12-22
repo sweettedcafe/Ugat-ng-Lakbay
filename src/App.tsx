@@ -508,6 +508,57 @@ export default function App() {
   }
 
   if (activePage === 'partners') {
+    if (!isAdmin) {
+      return (
+        <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex items-center justify-center p-6">
+          <div className="w-full max-w-md rounded-3xl bg-white border border-slate-200 p-8 text-center space-y-5 shadow-sm">
+            <span className="w-12 h-12 rounded-2xl bg-[#ECFDF3] text-[#1B4332] inline-flex items-center justify-center mx-auto">
+              <Shield className="w-6 h-6" />
+            </span>
+            <div className="space-y-1.5">
+              <h1 className="font-display text-2xl font-semibold text-[#1B4332]">
+                Admin Access Only
+              </h1>
+              <p className="text-sm text-slate-600 leading-relaxed">
+                The Partner Pitch Deck is restricted to {siteSettings.appName} administrators. Please sign in with an admin account or return to the main app.
+              </p>
+            </div>
+            <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+              {!currentUser && (
+                <button
+                  type="button"
+                  onClick={() => setAuthModalOpen(true)}
+                  className="flex-1 min-h-[44px] px-4 rounded-xl bg-[#1B4332] hover:bg-[#122E22] text-white text-sm font-semibold cursor-pointer"
+                >
+                  Sign In
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => handleNavigate('home', '#top')}
+                className="flex-1 min-h-[44px] px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold cursor-pointer"
+              >
+                Back to App
+              </button>
+            </div>
+          </div>
+
+          <AuthModal
+            isOpen={authModalOpen}
+            onClose={() => setAuthModalOpen(false)}
+            onSignInWithGoogle={signInWithGoogle}
+            onOpenPrivacy={() => setPrivacyModalOpen(true)}
+          />
+
+          <PrivacyPolicyModal
+            isOpen={privacyModalOpen}
+            settings={siteSettings}
+            onClose={() => setPrivacyModalOpen(false)}
+          />
+        </div>
+      );
+    }
+
     return (
       <>
         <PartnerPitchPage
@@ -641,14 +692,16 @@ export default function App() {
                     <span>Advocacy Overview</span>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => handleNavigate('partners')}
-                    className="min-h-[40px] px-4 py-1.5 rounded-xl bg-white hover:bg-[#ECFDF3] border border-[#1B4332]/25 text-[#1B4332] text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    <Handshake className="w-4 h-4 text-[#0F766E]" />
-                    <span>Partner Deck</span>
-                  </button>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => handleNavigate('partners')}
+                      className="min-h-[40px] px-4 py-1.5 rounded-xl bg-white hover:bg-[#ECFDF3] border border-[#1B4332]/25 text-[#1B4332] text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <Handshake className="w-4 h-4 text-[#0F766E]" />
+                      <span>Partner Deck</span>
+                    </button>
+                  )}
 
                   <button
                     type="button"
@@ -731,7 +784,7 @@ export default function App() {
         settings={siteSettings}
         onPartnerClick={() => setPartnerModalOpen(true)}
         onOpenPresentation={() => handleNavigate('present')}
-        onOpenPartnerDeck={() => handleNavigate('partners')}
+        onOpenPartnerDeck={isAdmin ? () => handleNavigate('partners') : undefined}
         onOpenPrivacy={() => setPrivacyModalOpen(true)}
       />
 
@@ -849,10 +902,14 @@ export default function App() {
         onClose={() => setPartnerModalOpen(false)}
         onSubmit={submitPartnerInquiry}
         onOpenPrivacy={() => setPrivacyModalOpen(true)}
-        onOpenPartnerDeck={() => {
-          setPartnerModalOpen(false);
-          handleNavigate('partners');
-        }}
+        onOpenPartnerDeck={
+          isAdmin
+            ? () => {
+                setPartnerModalOpen(false);
+                handleNavigate('partners');
+              }
+            : undefined
+        }
         onNotify={notify}
       />
 
