@@ -6,10 +6,17 @@ interface FooterProps {
   settings: SiteSettings;
   onPartnerClick: () => void;
   onOpenPresentation?: () => void;
+  onOpenPartnerDeck?: () => void;
   onOpenPrivacy?: () => void;
 }
 
-export function Footer({ settings, onPartnerClick, onOpenPresentation, onOpenPrivacy }: FooterProps) {
+export function Footer({
+  settings,
+  onPartnerClick,
+  onOpenPresentation,
+  onOpenPartnerDeck,
+  onOpenPrivacy,
+}: FooterProps) {
   const safeFacebook = isSafeHttpUrl(settings.facebookUrl)
     ? settings.facebookUrl
     : 'https://facebook.com';
@@ -77,6 +84,17 @@ export function Footer({ settings, onPartnerClick, onOpenPresentation, onOpenPri
                     className="hover:text-white text-[#D8F3DC] font-medium transition-colors cursor-pointer"
                   >
                     Advocacy Overview
+                  </button>
+                </li>
+              )}
+              {onOpenPartnerDeck && (
+                <li>
+                  <button
+                    type="button"
+                    onClick={onOpenPartnerDeck}
+                    className="hover:text-white text-[#D8F3DC] font-medium transition-colors cursor-pointer"
+                  >
+                    Partner Pitch Deck
                   </button>
                 </li>
               )}

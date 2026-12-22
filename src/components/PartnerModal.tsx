@@ -8,6 +8,7 @@ interface PartnerModalProps {
   onClose: () => void;
   onSubmit: (input: PartnerInput) => Promise<PartnerSubmitResult>;
   onOpenPrivacy?: () => void;
+  onOpenPartnerDeck?: () => void;
   onNotify: (message: string) => void;
 }
 
@@ -18,7 +19,14 @@ const PARTNER_TYPES: PartnerInquiry['partnerType'][] = [
   'Environmental NGO',
 ];
 
-export function PartnerModal({ isOpen, onClose, onSubmit, onOpenPrivacy, onNotify }: PartnerModalProps) {
+export function PartnerModal({
+  isOpen,
+  onClose,
+  onSubmit,
+  onOpenPrivacy,
+  onOpenPartnerDeck,
+  onNotify,
+}: PartnerModalProps) {
   const [organization, setOrganization] = useState('');
   const [contactName, setContactName] = useState('');
   const [contactInfo, setContactInfo] = useState('');
@@ -103,8 +111,17 @@ export function PartnerModal({ isOpen, onClose, onSubmit, onOpenPrivacy, onNotif
               Host or Sponsor a Drive
             </h3>
             <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-              For barangays, youth groups, schools, and local sponsors in Ilocos Sur.
+              For barangays, youth groups, schools, and local sponsors in Ilocos Sur — 100% free.
             </p>
+            {onOpenPartnerDeck && (
+              <button
+                type="button"
+                onClick={onOpenPartnerDeck}
+                className="mt-1.5 text-xs font-semibold text-[#0F766E] hover:text-[#1B4332] underline underline-offset-2 cursor-pointer"
+              >
+                View Partner Pitch Slides
+              </button>
+            )}
           </div>
           <button
             type="button"

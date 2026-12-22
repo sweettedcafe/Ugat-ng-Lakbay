@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Bell, Check, PlusSquare, Presentation, Shield } from 'lucide-react';
+import { Bell, Check, Handshake, PlusSquare, Presentation, Shield } from 'lucide-react';
 import { AdminConsoleModal, AdminTab } from './components/AdminConsoleModal';
 import { AdvocateSection } from './components/AdvocateSection';
 import { AuthModal } from './components/AuthModal';
@@ -24,6 +24,7 @@ import { RsvpModal } from './components/RsvpModal';
 import { ShareDriveModal } from './components/ShareDriveModal';
 import { VolunteerProfileModal } from './components/VolunteerProfileModal';
 import { JudgesPresentationPage } from './components/JudgesPresentationPage';
+import { PartnerPitchPage } from './components/PartnerPitchPage';
 import { IMPACT_SITES } from './data/seedData';
 import { useAdvocacyStore } from './hooks/useAdvocacyStore';
 import {
@@ -41,6 +42,9 @@ function readInitialPage(): AppPage {
   const hash = window.location.hash.toLowerCase();
   if (path === '/present' || hash === '#present' || hash === '#/present') {
     return 'present';
+  }
+  if (path === '/partners' || hash === '#partners' || hash === '#/partners') {
+    return 'partners';
   }
   if (path === '/community' || hash === '#community' || hash === '#/community') {
     return 'community';
@@ -155,6 +159,13 @@ export default function App() {
     if (page === 'present') {
       if (window.location.pathname !== '/present') {
         window.history.pushState({ page: 'present' }, '', '/present');
+      }
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    if (page === 'partners') {
+      if (window.location.pathname !== '/partners') {
+        window.history.pushState({ page: 'partners' }, '', '/partners');
       }
       window.scrollTo({ top: 0, behavior: 'smooth' });
       return;
@@ -496,6 +507,50 @@ export default function App() {
     );
   }
 
+  if (activePage === 'partners') {
+    return (
+      <>
+        <PartnerPitchPage
+          settings={siteSettings}
+          metrics={metrics}
+          events={events}
+          availableGroups={availableGroups}
+          communityPostsCount={communityPosts.length}
+          onExit={() => handleNavigate('home', '#top')}
+          onOpenPartnerModal={() => setPartnerModalOpen(true)}
+          onNotify={notify}
+        />
+
+        <PartnerModal
+          isOpen={partnerModalOpen}
+          onClose={() => setPartnerModalOpen(false)}
+          onSubmit={submitPartnerInquiry}
+          onOpenPrivacy={() => setPrivacyModalOpen(true)}
+          onNotify={notify}
+        />
+
+        <PrivacyPolicyModal
+          isOpen={privacyModalOpen}
+          settings={siteSettings}
+          onClose={() => setPrivacyModalOpen(false)}
+        />
+
+        {toast && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="fixed bottom-20 left-1/2 -translate-x-1/2 z-[80] max-w-[92vw] sm:max-w-md px-4 py-3 rounded-xl bg-[#122E22] text-white text-sm font-medium shadow-lg border border-[#D8F3DC]/20 flex items-center gap-2.5 animate-modal-enter print:hidden"
+          >
+            <span className="w-5 h-5 rounded-full bg-[#D8F3DC] text-[#122E22] inline-flex items-center justify-center shrink-0">
+              <Check className="w-3.5 h-3.5" strokeWidth={2.5} />
+            </span>
+            <span className="leading-snug">{toast}</span>
+          </div>
+        )}
+      </>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900 flex flex-col">
       <Navbar
@@ -580,10 +635,19 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => handleNavigate('present')}
-                    className="min-h-[40px] px-4 py-1.5 rounded-xl bg-white hover:bg-[#ECFDF3] border border-[#1B4332]/25 text-[#1B4332] text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors cursor-pointer"
+                    className="min-h-[40px] px-4 py-1.5 rounded-xl bg-white hover:bg-[#ECFDF3] border border-[#1B4332]/25 text-[#1B4332] text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     <Presentation className="w-4 h-4 text-[#0F766E]" />
                     <span>Advocacy Overview</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => handleNavigate('partners')}
+                    className="min-h-[40px] px-4 py-1.5 rounded-xl bg-white hover:bg-[#ECFDF3] border border-[#1B4332]/25 text-[#1B4332] text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Handshake className="w-4 h-4 text-[#0F766E]" />
+                    <span>Partner Deck</span>
                   </button>
 
                   <button
@@ -667,6 +731,7 @@ export default function App() {
         settings={siteSettings}
         onPartnerClick={() => setPartnerModalOpen(true)}
         onOpenPresentation={() => handleNavigate('present')}
+        onOpenPartnerDeck={() => handleNavigate('partners')}
         onOpenPrivacy={() => setPrivacyModalOpen(true)}
       />
 
@@ -784,6 +849,10 @@ export default function App() {
         onClose={() => setPartnerModalOpen(false)}
         onSubmit={submitPartnerInquiry}
         onOpenPrivacy={() => setPrivacyModalOpen(true)}
+        onOpenPartnerDeck={() => {
+          setPartnerModalOpen(false);
+          handleNavigate('partners');
+        }}
         onNotify={notify}
       />
 

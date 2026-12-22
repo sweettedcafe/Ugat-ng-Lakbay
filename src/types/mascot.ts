@@ -41,7 +41,7 @@ export interface MascotAppContext {
   appName: string;
   tagline: string;
   contactEmail: string;
-  currentPage: 'home' | 'community' | 'present';
+  currentPage: 'home' | 'community' | 'present' | 'partners';
   outfit: MascotOutfit;
   totalTrashKg: number;
   totalSeedlingsPlanted: number;
