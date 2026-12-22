@@ -289,6 +289,7 @@ export const ILOCOS_SUR_MUNICIPALITIES = [
   'Cabugao',
   'Santa Catalina',
   'San Vicente',
+  'San Juan',
   'Santo Domingo',
   'Sinait',
   'Magsingal',

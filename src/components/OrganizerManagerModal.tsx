@@ -3,6 +3,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import { Camera, CheckCircle2, MapPin, PlusCircle, Share2, Trash2, Users, X } from 'lucide-react';
 import { ILOCOS_SUR_MUNICIPALITIES } from '../data/seedData';
+import { DrivePrefillData } from '../data/priorityAreas';
 import { CreateEventInput } from '../hooks/useAdvocacyStore';
 import { DriveCategory, DriveEvent, UserProfile } from '../types/advocacy';
 
@@ -11,6 +12,7 @@ interface OrganizerManagerModalProps {
   events: DriveEvent[];
   availableGroups: string[];
   currentUser: UserProfile | null;
+  prefill?: DrivePrefillData | null;
   onClose: () => void;
   onCreateEvent: (input: CreateEventInput) => Promise<DriveEvent | null>;
   onShareEvent: (event: DriveEvent) => void;
@@ -33,6 +35,7 @@ export function OrganizerManagerModal({
   events,
   availableGroups,
   currentUser,
+  prefill = null,
   onClose,
   onCreateEvent,
   onShareEvent,
@@ -69,29 +72,42 @@ export function OrganizerManagerModal({
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
+  const [pickerBasemap, setPickerBasemap] = useState<'map' | 'satellite'>('satellite');
+
   const pickerMapRef = useRef<HTMLDivElement | null>(null);
+  const pickerLayerRef = useRef<L.TileLayer | null>(null);
+  const pickerLabelsRef = useRef<L.TileLayer | null>(null);
+  const pickerInstanceRef = useRef<L.Map | null>(null);
 
   useEffect(() => {
     if (!isOpen) {
       setJustCreated(null);
-    } else if (currentUser?.groupName && !leadGroup) {
+      return;
+    }
+    if (prefill) {
+      setTab('create');
+      setJustCreated(null);
+      setTitle(prefill.title);
+      setCategory(prefill.category);
+      setMunicipality(prefill.municipality);
+      setLocation(prefill.location);
+      setAssemblyPoint(prefill.assemblyPoint);
+      setDescription(prefill.description);
+      setPinCoords({ lat: prefill.latitude, lng: prefill.longitude });
+    }
+    if (currentUser?.groupName && !leadGroup) {
       setLeadGroup(currentUser.groupName);
     }
-  }, [isOpen, currentUser?.groupName]);
+  }, [isOpen, prefill, currentUser?.groupName]);
 
   useEffect(() => {
     if (!isOpen || tab !== 'create' || justCreated || !pickerMapRef.current) return;
 
     const map = L.map(pickerMapRef.current, {
       center: [pinCoords.lat, pinCoords.lng],
-      zoom: 11,
+      zoom: prefill ? 14 : 11,
       scrollWheelZoom: false,
     });
-    L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', {
-      attribution: 'Tiles &copy; Esri',
-      maxZoom: 18,
-      className: 'ugat-tiles-modern',
-    }).addTo(map);
 
     const marker = L.circleMarker([pinCoords.lat, pinCoords.lng], {
       radius: 9,
@@ -107,12 +123,57 @@ export function OrganizerManagerModal({
       marker.setLatLng([next.lat, next.lng]);
     });
 
+    pickerInstanceRef.current = map;
     setTimeout(() => map.invalidateSize(), 150);
 
     return () => {
       map.remove();
+      pickerInstanceRef.current = null;
+      pickerLayerRef.current = null;
+      pickerLabelsRef.current = null;
     };
-  }, [isOpen, tab, justCreated]);
+  }, [isOpen, tab, justCreated, prefill]);
+
+  useEffect(() => {
+    const map = pickerInstanceRef.current;
+    if (!map) return;
+
+    if (pickerLayerRef.current) {
+      map.removeLayer(pickerLayerRef.current);
+      pickerLayerRef.current = null;
+    }
+    if (pickerLabelsRef.current) {
+      map.removeLayer(pickerLabelsRef.current);
+      pickerLabelsRef.current = null;
+    }
+
+    if (pickerBasemap === 'satellite') {
+      pickerLayerRef.current = L.tileLayer(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+        {
+          attribution: 'Imagery &copy; Esri',
+          maxNativeZoom: 18,
+          maxZoom: 21,
+        }
+      ).addTo(map);
+      pickerLayerRef.current.bringToBack();
+      pickerLabelsRef.current = L.tileLayer(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+        { maxNativeZoom: 18, maxZoom: 21, opacity: 0.9 }
+      ).addTo(map);
+    } else {
+      pickerLayerRef.current = L.tileLayer(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}',
+        {
+          attribution: 'Tiles &copy; Esri',
+          maxNativeZoom: 18,
+          maxZoom: 21,
+          className: 'ugat-tiles-modern',
+        }
+      ).addTo(map);
+      pickerLayerRef.current.bringToBack();
+    }
+  }, [pickerBasemap, isOpen, tab, justCreated, prefill]);
 
   if (!isOpen || !currentUser) return null;
 
@@ -464,10 +525,32 @@ export function OrganizerManagerModal({
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1.5 flex items-center gap-1.5">
-                <MapPin className="w-3.5 h-3.5 text-[#0F766E]" />
-                <span>Tap map to set pin ({pinCoords.lat}, {pinCoords.lng})</span>
-              </label>
+              <div className="flex items-center justify-between gap-2 mb-1.5">
+                <label className="text-xs font-medium text-slate-600 flex items-center gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 text-[#0F766E]" />
+                  <span>Tap map to set pin ({pinCoords.lat}, {pinCoords.lng})</span>
+                </label>
+                <div className="inline-flex rounded-lg bg-slate-100 p-0.5 text-[11px] font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setPickerBasemap('satellite')}
+                    className={`px-2 py-1 rounded-md cursor-pointer ${
+                      pickerBasemap === 'satellite' ? 'bg-[#1B4332] text-white' : 'text-slate-600'
+                    }`}
+                  >
+                    Satellite
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPickerBasemap('map')}
+                    className={`px-2 py-1 rounded-md cursor-pointer ${
+                      pickerBasemap === 'map' ? 'bg-[#1B4332] text-white' : 'text-slate-600'
+                    }`}
+                  >
+                    Map
+                  </button>
+                </div>
+              </div>
               <div
                 ref={pickerMapRef}
                 className="w-full h-48 rounded-xl border border-slate-300 overflow-hidden z-0"

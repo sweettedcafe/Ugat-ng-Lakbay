@@ -3,6 +3,7 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import {
   Compass,
+  Eye,
   Layers,
   MapPin,
   Maximize2,
@@ -44,26 +45,36 @@ interface IlocosSurMapSectionProps {
 
 const BASEMAP_CONFIG: Record<
   BasemapStyle,
-  { label: string; url: string; attribution: string; maxZoom: number; className?: string }
+  {
+    label: string;
+    url: string;
+    attribution: string;
+    maxNativeZoom: number;
+    maxZoom: number;
+    className?: string;
+  }
 > = {
   voyager: {
     label: 'Modern',
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}',
     attribution: 'Tiles &copy; Esri',
-    maxZoom: 18,
+    maxNativeZoom: 18,
+    maxZoom: 21,
     className: 'ugat-tiles-modern',
   },
   satellite: {
     label: 'Satellite',
     url: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-    attribution: 'Tiles &copy; Esri',
-    maxZoom: 18,
+    attribution: 'Imagery &copy; Esri, Maxar, Earthstar Geographics',
+    maxNativeZoom: 18,
+    maxZoom: 21,
   },
   topo: {
     label: 'Streets',
     url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
     attribution: '&copy; OpenStreetMap contributors',
-    maxZoom: 19,
+    maxNativeZoom: 19,
+    maxZoom: 21,
     className: 'ugat-tiles-streets',
   },
 };
@@ -111,12 +122,14 @@ export function IlocosSurMapSection({
 }: IlocosSurMapSectionProps) {
   const [filter, setFilter] = useState<MapFilter>('All');
   const [basemap, setBasemap] = useState<BasemapStyle>('voyager');
+  const [showLabels, setShowLabels] = useState(true);
   const [selectedPin, setSelectedPin] = useState<MapPinItem | null>(null);
   const [previewStage, setPreviewStage] = useState<'after' | 'before'>('after');
 
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
   const tileLayerRef = useRef<L.TileLayer | null>(null);
+  const labelsLayerRef = useRef<L.TileLayer | null>(null);
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
 
   const pins = useMemo<MapPinItem[]>(() => {
@@ -211,11 +224,28 @@ export function IlocosSurMapSection({
     const cfg = BASEMAP_CONFIG[basemap];
     tileLayerRef.current = L.tileLayer(cfg.url, {
       attribution: cfg.attribution,
+      maxNativeZoom: cfg.maxNativeZoom,
       maxZoom: cfg.maxZoom,
       className: cfg.className,
     }).addTo(map);
     tileLayerRef.current.bringToBack();
   }, [basemap]);
+
+  // Show free Esri place labels over Satellite imagery
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+    if (labelsLayerRef.current) {
+      map.removeLayer(labelsLayerRef.current);
+      labelsLayerRef.current = null;
+    }
+    if (basemap === 'satellite' && showLabels) {
+      labelsLayerRef.current = L.tileLayer(
+        'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+        { maxNativeZoom: 18, maxZoom: 21, opacity: 0.92 }
+      ).addTo(map);
+    }
+  }, [basemap, showLabels]);
 
   // Render custom SVG markers
   useEffect(() => {
@@ -287,7 +317,13 @@ export function IlocosSurMapSection({
             Explore Ilocos Sur on the map
           </h2>
           <p className="mt-2 text-sm sm:text-base text-slate-600 leading-relaxed">
-            Switch between modern, satellite, and terrain views. Pick any site to fly across the coastline and get turn-by-turn directions.
+            Switch between modern, free satellite, and street views. Pick any site to fly across the coastline and get turn-by-turn directions.{' '}
+            <a
+              href="#suggested-areas"
+              className="font-semibold text-[#0F766E] hover:text-[#1B4332] underline underline-offset-2"
+            >
+              See suggested priority areas
+            </a>
           </p>
         </div>
 
@@ -405,24 +441,39 @@ export function IlocosSurMapSection({
           />
 
           {/* Top-right floating Basemap Switcher */}
-          <div className="absolute top-3.5 right-3.5 z-[400] bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-2xl p-1 shadow-md inline-flex items-center gap-0.5">
-            <span className="hidden sm:inline-flex items-center px-2 text-slate-400">
-              <Layers className="w-3.5 h-3.5" />
-            </span>
-            {(['voyager', 'satellite', 'topo'] as BasemapStyle[]).map((styleKey) => (
+          <div className="absolute top-3.5 right-3.5 z-[400] flex flex-col items-end gap-1.5">
+            <div className="bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-2xl p-1 shadow-md inline-flex items-center gap-0.5">
+              <span className="hidden sm:inline-flex items-center px-2 text-slate-400">
+                <Layers className="w-3.5 h-3.5" />
+              </span>
+              {(['voyager', 'satellite', 'topo'] as BasemapStyle[]).map((styleKey) => (
+                <button
+                  key={styleKey}
+                  type="button"
+                  onClick={() => setBasemap(styleKey)}
+                  className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    basemap === styleKey
+                      ? 'bg-[#1B4332] text-white'
+                      : 'text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  {BASEMAP_CONFIG[styleKey].label}
+                </button>
+              ))}
+            </div>
+            {basemap === 'satellite' && (
               <button
-                key={styleKey}
                 type="button"
-                onClick={() => setBasemap(styleKey)}
-                className={`min-h-[34px] px-3 rounded-xl text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap ${
-                  basemap === styleKey
-                    ? 'bg-[#1B4332] text-white'
-                    : 'text-slate-600 hover:bg-slate-100'
+                onClick={() => setShowLabels((prev) => !prev)}
+                className={`min-h-[30px] px-2.5 rounded-xl border text-[11px] font-semibold shadow-sm cursor-pointer transition-colors ${
+                  showLabels
+                    ? 'bg-[#1B4332]/92 border-[#1B4332] text-white'
+                    : 'bg-white/95 border-slate-200 text-slate-700 hover:bg-slate-100'
                 }`}
               >
-                {BASEMAP_CONFIG[styleKey].label}
+                {showLabels ? 'Labels: On' : 'Labels: Off'}
               </button>
-            ))}
+            )}
           </div>
 
           {/* Bottom-right Legend when no card overlaps */}
@@ -507,12 +558,22 @@ export function IlocosSurMapSection({
 
               <div className="mt-3.5 pt-3 border-t border-slate-100 flex flex-wrap gap-2">
                 <a
+                  href={`https://www.google.com/maps/@?api=1&map_action=pano&viewpoint=${selectedPin.latitude},${selectedPin.longitude}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="min-h-[40px] flex-1 px-3 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D5E58] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                  <span>Street View</span>
+                </a>
+
+                <a
                   href={getGoogleMapsDirectionsUrl(selectedPin.latitude, selectedPin.longitude)}
                   target="_blank"
                   rel="noreferrer"
-                  className="min-h-[40px] flex-1 px-3.5 py-2 rounded-xl bg-[#0F766E] hover:bg-[#0D5E58] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
+                  className="min-h-[40px] flex-1 px-3 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap"
                 >
-                  <Navigation className="w-3.5 h-3.5" />
+                  <Navigation className="w-3.5 h-3.5 text-[#0F766E]" />
                   <span>Directions</span>
                 </a>
 

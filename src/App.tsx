@@ -25,6 +25,8 @@ import { ShareDriveModal } from './components/ShareDriveModal';
 import { VolunteerProfileModal } from './components/VolunteerProfileModal';
 import { JudgesPresentationPage } from './components/JudgesPresentationPage';
 import { PartnerPitchPage } from './components/PartnerPitchPage';
+import { PriorityAreasSection } from './components/PriorityAreasSection';
+import { buildDrivePrefill, DrivePrefillData, PriorityArea } from './data/priorityAreas';
 import { IMPACT_SITES } from './data/seedData';
 import { useAdvocacyStore } from './hooks/useAdvocacyStore';
 import {
@@ -123,6 +125,7 @@ export default function App() {
   const [chatModalOpen, setChatModalOpen] = useState(false);
   const [chatTargetEventId, setChatTargetEventId] = useState<string | null>(null);
   const [organizerModalOpen, setOrganizerModalOpen] = useState(false);
+  const [drivePrefill, setDrivePrefill] = useState<DrivePrefillData | null>(null);
   const [adminModalOpen, setAdminModalOpen] = useState(false);
   const [adminInitialTab, setAdminInitialTab] = useState<AdminTab>('cms');
 
@@ -263,8 +266,24 @@ export default function App() {
       notify('Sign in with Google to add a drive.');
       return;
     }
+    setDrivePrefill(null);
     setOrganizerModalOpen(true);
   }, [currentUser, notify]);
+
+  const handleCreateDriveFromArea = useCallback(
+    (area: PriorityArea) => {
+      const prefill = buildDrivePrefill(area);
+      setDrivePrefill(prefill);
+      if (!currentUser) {
+        setAuthModalOpen(true);
+        notify(`Sign in with Google to launch a drive at ${area.name}.`);
+        return;
+      }
+      setOrganizerModalOpen(true);
+      notify(`Loaded ${area.name} coordinates and details into Create Drive.`);
+    },
+    [currentUser, notify]
+  );
 
   const handleViewBadge = useCallback(
     (rsvp: RsvpRecord) => {
@@ -765,6 +784,8 @@ export default function App() {
               onOpenEventChat={handleOpenEventChat}
             />
 
+            <PriorityAreasSection onCreateDriveFromArea={handleCreateDriveFromArea} />
+
             <ImpactSitesSection sites={visibleImpactSites} />
 
             <AdvocateSection
@@ -843,7 +864,11 @@ export default function App() {
         events={events}
         availableGroups={availableGroups}
         currentUser={currentUser}
-        onClose={() => setOrganizerModalOpen(false)}
+        prefill={drivePrefill}
+        onClose={() => {
+          setOrganizerModalOpen(false);
+          setDrivePrefill(null);
+        }}
         onCreateEvent={createEvent}
         onShareEvent={setSharingEvent}
         onDeleteEvent={deleteEvent}
