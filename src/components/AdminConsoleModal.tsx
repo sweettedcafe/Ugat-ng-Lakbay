@@ -42,6 +42,7 @@ import {
   UserRole,
 } from '../types/advocacy';
 import { ImageWithFallback } from './ImageWithFallback';
+import { EmailAudience, PartnerEmailPrefill } from './PartnerEmailModal';
 
 export type AdminTab =
   | 'coverage'
@@ -79,6 +80,7 @@ interface AdminConsoleModalProps {
   onResetAppData: (
     options: ResetAppDataOptions
   ) => Promise<{ ok: boolean; syncedToCloud: boolean; error?: string }>;
+  onOpenPartnerEmail?: (prefill?: PartnerEmailPrefill) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -115,6 +117,7 @@ export function AdminConsoleModal({
   onUpdateInquiryStatus,
   onDeleteInquiry,
   onResetAppData,
+  onOpenPartnerEmail,
   onNotify,
 }: AdminConsoleModalProps) {
   const [tab, setTab] = useState<AdminTab>(initialTab);
@@ -828,6 +831,26 @@ export function AdminConsoleModal({
 
         {tab === 'partners' && (
           <div className="p-6 space-y-6">
+            {onOpenPartnerEmail && (
+              <div className="rounded-2xl border border-[#D8F3DC] bg-[#ECFDF3]/80 px-4 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-semibold text-[#1B4332]">
+                    Send Partnership Proposal Email
+                  </p>
+                  <p className="text-xs text-slate-600 mt-0.5">
+                    Customize by recipient, download the PDF pitch deck, include Patrick’s signature, and launch straight in Gmail.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onOpenPartnerEmail()}
+                  className="min-h-[40px] px-4 rounded-xl bg-[#1B4332] hover:bg-[#122E22] text-white text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Mail className="w-4 h-4 text-[#D8F3DC]" />
+                  <span>Prepare Email</span>
+                </button>
+              </div>
+            )}
             <form onSubmit={handleSavePartner} className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 sm:p-5 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -1531,8 +1554,31 @@ export function AdminConsoleModal({
                       )}
 
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                        <div>
-                          {hasEmail && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          {onOpenPartnerEmail && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const audienceMap: Record<PartnerInquiry['partnerType'], EmailAudience> = {
+                                  'Barangay Council': 'lgu',
+                                  'Youth / School Group': 'school_sk',
+                                  'Corporate Sponsor': 'corporate',
+                                  'Environmental NGO': 'ngo',
+                                };
+                                onOpenPartnerEmail({
+                                  toEmail: hasEmail ? inq.contactInfo.trim() : '',
+                                  organization: inq.organization,
+                                  contactName: inq.contactName,
+                                  audience: audienceMap[inq.partnerType] ?? 'custom',
+                                });
+                              }}
+                              className="min-h-[34px] px-3 rounded-lg bg-[#1B4332] hover:bg-[#122E22] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+                            >
+                              <Mail className="w-3.5 h-3.5 text-[#D8F3DC]" />
+                              <span>Prepare Gmail + PDF</span>
+                            </button>
+                          )}
+                          {hasEmail && !onOpenPartnerEmail && (
                             <a
                               href={`mailto:${encodeURIComponent(inq.contactInfo.trim())}?subject=${encodeURIComponent(`Re: ${settings.appName} Partnership Inquiry`)}`}
                               className="min-h-[34px] px-3 rounded-lg bg-[#1B4332] hover:bg-[#122E22] text-white text-xs font-semibold inline-flex items-center gap-1.5"

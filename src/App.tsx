@@ -16,6 +16,7 @@ import { Navbar, AppPage } from './components/Navbar';
 import { OrganizerManagerModal } from './components/OrganizerManagerModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PartnerModal } from './components/PartnerModal';
+import { PartnerEmailModal, PartnerEmailPrefill } from './components/PartnerEmailModal';
 import { PartnersSection } from './components/PartnersSection';
 import { PrivacyPolicyModal } from './components/PrivacyPolicyModal';
 import { ProfileModal } from './components/ProfileModal';
@@ -137,6 +138,8 @@ export default function App() {
   const [drivePrefill, setDrivePrefill] = useState<DrivePrefillData | null>(null);
   const [adminModalOpen, setAdminModalOpen] = useState(false);
   const [adminInitialTab, setAdminInitialTab] = useState<AdminTab>('cms');
+  const [partnerEmailOpen, setPartnerEmailOpen] = useState(false);
+  const [partnerEmailPrefill, setPartnerEmailPrefill] = useState<PartnerEmailPrefill | null>(null);
 
   const [selectedEvent, setSelectedEvent] = useState<DriveEvent | null>(null);
   const [sharingEvent, setSharingEvent] = useState<DriveEvent | null>(null);
@@ -683,6 +686,28 @@ export default function App() {
           coverageLocationLine={coverageLocationLine}
           onExit={() => handleNavigate('home', '#top')}
           onOpenPartnerModal={() => setPartnerModalOpen(true)}
+          onOpenEmailComposer={() => {
+            setPartnerEmailPrefill(null);
+            setPartnerEmailOpen(true);
+          }}
+          onNotify={notify}
+        />
+
+        <PartnerEmailModal
+          isOpen={partnerEmailOpen}
+          settings={siteSettings}
+          metrics={partnerMetrics}
+          events={visibleEvents}
+          availableGroups={availableGroups}
+          communityPostsCount={visibleCommunityPosts.length}
+          activeMunicipalities={activeMunicipalities}
+          coverageLabel={coverageLabel}
+          coverageLocationLine={coverageLocationLine}
+          prefill={partnerEmailPrefill}
+          onClose={() => {
+            setPartnerEmailOpen(false);
+            setPartnerEmailPrefill(null);
+          }}
           onNotify={notify}
         />
 
@@ -1031,8 +1056,56 @@ export default function App() {
         onUpdateInquiryStatus={updatePartnerInquiryStatus}
         onDeleteInquiry={deletePartnerInquiry}
         onResetAppData={handleResetAppData}
+        onOpenPartnerEmail={(prefill) => {
+          setPartnerEmailPrefill(prefill ?? null);
+          setPartnerEmailOpen(true);
+        }}
         onNotify={notify}
       />
+
+      {isAdmin && (
+        <PartnerEmailModal
+          isOpen={partnerEmailOpen}
+          settings={siteSettings}
+          metrics={
+            coverageRestricted
+              ? {
+                  trashKg: visibleLogs.reduce(
+                    (sum, entry) => sum + (Number(entry.trashKgAdded) || 0),
+                    0
+                  ),
+                  seedlingsPlanted: visibleLogs.reduce(
+                    (sum, entry) => sum + (Number(entry.seedlingsAdded) || 0),
+                    0
+                  ),
+                  activeVolunteers: Math.max(
+                    visiblePublicProfiles.length,
+                    visibleLogs.reduce(
+                      (sum, entry) => sum + (Number(entry.volunteersAdded) || 0),
+                      0
+                    )
+                  ),
+                  drivesCompleted:
+                    visibleEvents.filter((evt) => evt.isCompleted).length ||
+                    visibleLogs.filter((entry) => entry.driveCompleted).length,
+                  lastUpdated: metrics.lastUpdated,
+                }
+              : metrics
+          }
+          events={visibleEvents}
+          availableGroups={availableGroups}
+          communityPostsCount={visibleCommunityPosts.length}
+          activeMunicipalities={activeMunicipalities}
+          coverageLabel={coverageLabel}
+          coverageLocationLine={coverageLocationLine}
+          prefill={partnerEmailPrefill}
+          onClose={() => {
+            setPartnerEmailOpen(false);
+            setPartnerEmailPrefill(null);
+          }}
+          onNotify={notify}
+        />
+      )}
 
       <QuickImpactModal
         isOpen={quickLogOpen}

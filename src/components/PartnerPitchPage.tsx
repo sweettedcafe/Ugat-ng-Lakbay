@@ -18,7 +18,9 @@ import {
   Handshake,
   Layers,
   Leaf,
+  Loader2,
   Lock,
+  Mail,
   MapPin,
   Maximize2,
   MessageCircle,
@@ -42,6 +44,7 @@ import partnerCommunityPlanting from '../assets/images/partner_community_plantin
 import partnerSatelliteCoast from '../assets/images/partner_satellite_coast_1798188999363.jpg';
 import { ILOCOS_SUR_PRIORITY_AREAS } from '../data/priorityAreas';
 import { ILOCOS_SUR_LGUS, isCoverageRestricted, isMunicipalityActive } from '../lib/coverage';
+import { downloadPartnerDeckPdf } from '../lib/partnerDeckPdf';
 import { isSafeImageSrc } from '../lib/supabase';
 import { DriveEvent, ImpactMetrics, SiteSettings } from '../types/advocacy';
 import { TREE_STAGES } from './LivingTreeCard';
@@ -83,6 +86,7 @@ interface PartnerPitchPageProps {
   coverageLocationLine?: string;
   onExit: () => void;
   onOpenPartnerModal: () => void;
+  onOpenEmailComposer?: () => void;
   onNotify: (msg: string) => void;
 }
 
@@ -97,6 +101,7 @@ export function PartnerPitchPage({
   coverageLocationLine = 'Ilocos Sur, Philippines',
   onExit,
   onOpenPartnerModal,
+  onOpenEmailComposer,
   onNotify,
 }: PartnerPitchPageProps) {
   const [slideIndex, setSlideIndex] = useState(0);
@@ -104,6 +109,7 @@ export function PartnerPitchPage({
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [qrTarget, setQrTarget] = useState<'deck' | 'app'>('deck');
   const [copied, setCopied] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
   const touchStartX = useRef<number | null>(null);
   const downloadableQrRef = useRef<SVGSVGElement | null>(null);
 
@@ -190,6 +196,28 @@ export function PartnerPitchPage({
     window.setTimeout(() => {
       window.print();
     }, 200);
+  };
+
+  const handleDownloadPdf = async () => {
+    setDownloadingPdf(true);
+    try {
+      const filename = await downloadPartnerDeckPdf({
+        settings,
+        metrics,
+        events,
+        availableGroups,
+        communityPostsCount,
+        activeMunicipalities,
+        coverageLabel,
+        coverageLocationLine,
+        liveBaseUrl: baseLiveUrl,
+      });
+      onNotify(`Downloaded ${filename}!`);
+    } catch {
+      handlePrintPdf();
+    } finally {
+      setDownloadingPdf(false);
+    }
   };
 
   const handleDownloadQrPng = () => {
@@ -1033,13 +1061,40 @@ export function PartnerPitchPage({
 
                 {!isPrint && (
                   <div className="pt-2 flex flex-wrap gap-3">
+                    {onOpenEmailComposer && (
+                      <button
+                        type="button"
+                        onClick={onOpenEmailComposer}
+                        className="min-h-[48px] px-6 rounded-xl bg-[#D8F3DC] hover:bg-white text-[#122E22] text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      >
+                        <Mail className="w-4 h-4" />
+                        <span>Email Prospect Partner</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={onOpenPartnerModal}
-                      className="min-h-[48px] px-6 rounded-xl bg-[#D8F3DC] hover:bg-white text-[#122E22] text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                      className={`min-h-[48px] px-5 rounded-xl text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                        onOpenEmailComposer
+                          ? 'bg-white/15 hover:bg-white/25 text-white'
+                          : 'bg-[#D8F3DC] hover:bg-white text-[#122E22]'
+                      }`}
                     >
                       <Handshake className="w-4 h-4" />
                       <span>Send Partnership Inquiry</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={downloadingPdf}
+                      onClick={handleDownloadPdf}
+                      className="min-h-[48px] px-5 rounded-xl bg-white/15 hover:bg-white/25 disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      {downloadingPdf ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Download className="w-4 h-4" />
+                      )}
+                      <span>{downloadingPdf ? 'Building PDF...' : 'Download Deck PDF'}</span>
                     </button>
                     <button
                       type="button"
@@ -1048,14 +1103,6 @@ export function PartnerPitchPage({
                     >
                       {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
                       <span>{copied ? 'Link Copied' : 'Copy Deck Link'}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handlePrintPdf}
-                      className="min-h-[48px] px-5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                    >
-                      <Printer className="w-4 h-4" />
-                      <span>Save as PDF</span>
                     </button>
                     <button
                       type="button"
@@ -1163,6 +1210,16 @@ export function PartnerPitchPage({
             <span className="text-xs font-semibold text-slate-500 tabular-nums px-2 whitespace-nowrap">
               {slideIndex + 1} / {TOTAL_SLIDES}
             </span>
+            {onOpenEmailComposer && (
+              <button
+                type="button"
+                onClick={onOpenEmailComposer}
+                className="min-h-[38px] px-3 rounded-xl bg-[#1B4332] hover:bg-[#122E22] text-white text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Mail className="w-3.5 h-3.5 text-[#D8F3DC]" />
+                <span className="hidden sm:inline">Email Partner</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => handleCopyDeckLink(deckUrl, 'Partner deck link copied.')}
@@ -1173,11 +1230,24 @@ export function PartnerPitchPage({
             </button>
             <button
               type="button"
+              disabled={downloadingPdf}
+              onClick={handleDownloadPdf}
+              className="min-h-[38px] px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 disabled:opacity-60 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              {downloadingPdf ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0F766E]" />
+              ) : (
+                <Download className="w-3.5 h-3.5" />
+              )}
+              <span className="hidden sm:inline">{downloadingPdf ? 'PDF...' : 'Download PDF'}</span>
+            </button>
+            <button
+              type="button"
               onClick={handlePrintPdf}
-              className="min-h-[38px] px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              aria-label="Print slides"
+              className="min-h-[38px] min-w-[38px] rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 inline-flex items-center justify-center shrink-0 cursor-pointer"
             >
               <Printer className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Save PDF</span>
             </button>
             <button
               type="button"
