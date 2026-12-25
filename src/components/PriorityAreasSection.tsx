@@ -30,6 +30,7 @@ import {
   isCoverageRestricted,
   isMunicipalityActive,
 } from '../lib/coverage';
+import { isValidLatLng, safeFlyTo, safeFlyToBounds } from '../lib/leafletSafe';
 import { getGoogleMapsDirectionsUrl } from '../lib/supabase';
 
 type SatelliteMode = 'esri' | 'closeup' | 'nasa' | 'topo';
@@ -152,6 +153,7 @@ export function PriorityAreasSection({
   const baseLayerRef = useRef<L.TileLayer | null>(null);
   const labelsLayerRef = useRef<L.TileLayer | null>(null);
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
+  const hasMountedFocusRef = useRef(false);
 
   const expandedMapRef = useRef<HTMLDivElement | null>(null);
   const expandedInstanceRef = useRef<L.Map | null>(null);
@@ -170,9 +172,10 @@ export function PriorityAreasSection({
     [activeMunicipalities]
   );
 
-  const activeCoords = selectedArea
-    ? { lat: selectedArea.latitude, lng: selectedArea.longitude, zoom: selectedArea.satelliteZoom }
-    : { lat: fallbackView.center[0], lng: fallbackView.center[1], zoom: fallbackView.zoom };
+  const activeCoords =
+    selectedArea && isValidLatLng(selectedArea.latitude, selectedArea.longitude)
+      ? { lat: selectedArea.latitude, lng: selectedArea.longitude, zoom: selectedArea.satelliteZoom }
+      : { lat: fallbackView.center[0], lng: fallbackView.center[1], zoom: fallbackView.zoom };
 
   useEffect(() => {
     if (filteredAreas.length > 0 && !filteredAreas.some((a) => a.id === selectedId)) {
@@ -311,9 +314,14 @@ export function PriorityAreasSection({
     const map = mapInstanceRef.current;
     if (!map || satelliteMode === 'closeup') return;
 
+    // Initial view is already set in L.map(...); avoid calling flyTo while layout is settling
+    if (!hasMountedFocusRef.current) {
+      hasMountedFocusRef.current = true;
+      return;
+    }
+
     const targetZoom = satelliteMode === 'nasa' ? 9 : activeCoords.zoom;
-    map.invalidateSize();
-    map.flyTo([activeCoords.lat, activeCoords.lng], targetZoom, {
+    safeFlyTo(map, activeCoords.lat, activeCoords.lng, targetZoom, {
       duration: 0.75,
     });
   }, [activeCoords.lat, activeCoords.lng, activeCoords.zoom, satelliteMode]);
@@ -399,7 +407,7 @@ export function PriorityAreasSection({
     if (satelliteMode === 'nasa') {
       setSatelliteMode('esri');
       setTimeout(() => {
-        mapInstanceRef.current?.flyTo([activeCoords.lat, activeCoords.lng], 18, {
+        safeFlyTo(mapInstanceRef.current, activeCoords.lat, activeCoords.lng, 18, {
           duration: 0.7,
         });
       }, 120);
@@ -408,7 +416,7 @@ export function PriorityAreasSection({
     const map = mapInstanceRef.current;
     if (!map) return;
     const nextZoom = Math.min(21, Math.max(map.getZoom() + 2, 18));
-    map.flyTo([activeCoords.lat, activeCoords.lng], nextZoom, { duration: 0.6 });
+    safeFlyTo(map, activeCoords.lat, activeCoords.lng, nextZoom, { duration: 0.6 });
   };
 
   const ActiveIcon = getActionIcon(selectedArea?.actionType ?? 'coastal_cleanup');
@@ -478,16 +486,17 @@ export function PriorityAreasSection({
                 const map = mapInstanceRef.current;
                 if (!map) return;
                 if (filteredAreas.length > 0) {
-                  const bounds = L.latLngBounds(
-                    filteredAreas.map((a) => [a.latitude, a.longitude] as [number, number])
+                  safeFlyToBounds(
+                    map,
+                    filteredAreas.map((a) => [a.latitude, a.longitude] as [number, number]),
+                    {
+                      padding: [48, 48],
+                      maxZoom: restricted ? 14 : 10,
+                      duration: 0.7,
+                    }
                   );
-                  map.flyToBounds(bounds, {
-                    padding: [48, 48],
-                    maxZoom: restricted ? 14 : 10,
-                    duration: 0.7,
-                  });
                 } else {
-                  map.flyTo([activeCoords.lat, activeCoords.lng], activeCoords.zoom, {
+                  safeFlyTo(map, activeCoords.lat, activeCoords.lng, activeCoords.zoom, {
                     duration: 0.7,
                   });
                 }

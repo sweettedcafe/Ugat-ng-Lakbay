@@ -6,6 +6,7 @@ import { ILOCOS_SUR_MUNICIPALITIES } from '../data/seedData';
 import { DrivePrefillData } from '../data/priorityAreas';
 import { CreateEventInput } from '../hooks/useAdvocacyStore';
 import { isCoverageRestricted, MUNICIPALITY_COORDS } from '../lib/coverage';
+import { safeFlyTo } from '../lib/leafletSafe';
 import { DriveCategory, DriveEvent, UserProfile } from '../types/advocacy';
 
 interface OrganizerManagerModalProps {
@@ -546,7 +547,7 @@ export function OrganizerManagerModal({
                     if (target) {
                       setPinCoords({ lat: target.lat, lng: target.lng });
                       pickerMarkerRef.current?.setLatLng([target.lat, target.lng]);
-                      pickerInstanceRef.current?.flyTo([target.lat, target.lng], target.zoom, {
+                      safeFlyTo(pickerInstanceRef.current, target.lat, target.lng, target.zoom, {
                         duration: 0.6,
                       });
                     }

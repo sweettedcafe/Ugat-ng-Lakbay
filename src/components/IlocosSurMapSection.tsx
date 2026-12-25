@@ -17,6 +17,7 @@ import {
   getCoverageMapView,
   isCoverageRestricted,
 } from '../lib/coverage';
+import { isValidLatLng, safeFlyTo, safeFlyToBounds } from '../lib/leafletSafe';
 import { getGoogleMapsDirectionsUrl } from '../lib/supabase';
 import { DriveCategory, DriveEvent, ImpactSite } from '../types/advocacy';
 import { ImageWithFallback } from './ImageWithFallback';
@@ -139,6 +140,7 @@ export function IlocosSurMapSection({
   const tileLayerRef = useRef<L.TileLayer | null>(null);
   const labelsLayerRef = useRef<L.TileLayer | null>(null);
   const markersLayerRef = useRef<L.LayerGroup | null>(null);
+  const hasMountedCoverageRef = useRef(false);
 
   const pins = useMemo<MapPinItem[]>(() => {
     const eventPins: MapPinItem[] = events.map((evt) => ({
@@ -174,7 +176,9 @@ export function IlocosSurMapSection({
       metricsLine: `${site.summaryMetric} · ${site.volunteersCount} volunteers`,
     }));
 
-    const merged = [...eventPins, ...sitePins];
+    const merged = [...eventPins, ...sitePins].filter((p) =>
+      isValidLatLng(p.latitude, p.longitude)
+    );
     return filter === 'All' ? merged : merged.filter((p) => p.category === filter);
   }, [events, sites, filter]);
 
@@ -279,7 +283,7 @@ export function IlocosSurMapSection({
       marker.on('click', () => {
         setSelectedPin(pin);
         setPreviewStage('after');
-        map.flyTo([pin.latitude, pin.longitude], Math.max(map.getZoom(), 12), {
+        safeFlyTo(map, pin.latitude, pin.longitude, Math.max(map.getZoom(), 12), {
           duration: 0.65,
         });
       });
@@ -294,26 +298,34 @@ export function IlocosSurMapSection({
     const map = mapInstanceRef.current;
     if (!map) return;
 
+    // Initial view is already set in L.map(...); avoid calling flyTo while layout is settling
+    if (!hasMountedCoverageRef.current) {
+      hasMountedCoverageRef.current = true;
+      return;
+    }
+
     const restricted = isCoverageRestricted(activeMunicipalities);
     if (pins.length > 0 && restricted) {
-      const bounds = L.latLngBounds(pins.map((p) => [p.latitude, p.longitude] as [number, number]));
-      map.flyToBounds(bounds, { padding: [56, 56], maxZoom: 13, duration: 0.7 });
+      safeFlyToBounds(
+        map,
+        pins.map((p) => [p.latitude, p.longitude] as [number, number]),
+        { padding: [56, 56], maxZoom: 13, duration: 0.7 }
+      );
       return;
     }
 
     const view = getCoverageMapView(activeMunicipalities);
     if (view.points.length > 1) {
-      const bounds = L.latLngBounds(view.points);
-      map.flyToBounds(bounds, { padding: [56, 56], maxZoom: 12, duration: 0.7 });
+      safeFlyToBounds(map, view.points, { padding: [56, 56], maxZoom: 12, duration: 0.7 });
     } else {
-      map.flyTo(view.center, view.zoom, { duration: 0.7 });
+      safeFlyTo(map, view.center[0], view.center[1], view.zoom, { duration: 0.7 });
     }
   }, [activeCoverageKey]);
 
   const handleSelectFromList = (pin: MapPinItem) => {
     setSelectedPin(pin);
     setPreviewStage('after');
-    mapInstanceRef.current?.flyTo([pin.latitude, pin.longitude], 13, {
+    safeFlyTo(mapInstanceRef.current, pin.latitude, pin.longitude, 13, {
       duration: 0.75,
     });
   };
@@ -323,11 +335,14 @@ export function IlocosSurMapSection({
     if (!map) return;
     if (pins.length === 0) {
       const view = getCoverageMapView(activeMunicipalities);
-      map.flyTo(view.center, view.zoom, { duration: 0.7 });
+      safeFlyTo(map, view.center[0], view.center[1], view.zoom, { duration: 0.7 });
       return;
     }
-    const bounds = L.latLngBounds(pins.map((p) => [p.latitude, p.longitude] as [number, number]));
-    map.flyToBounds(bounds, { padding: [56, 56], maxZoom: 13, duration: 0.7 });
+    safeFlyToBounds(
+      map,
+      pins.map((p) => [p.latitude, p.longitude] as [number, number]),
+      { padding: [56, 56], maxZoom: 13, duration: 0.7 }
+    );
   };
 
   const activePreviewImage =

@@ -1,19 +1,36 @@
 import { ChangeEvent, PointerEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
+  ChevronDown,
+  ChevronUp,
   Copy,
   Download,
   Eraser,
   ExternalLink,
   ImagePlus,
   Loader2,
+  LogOut,
   Mail,
   PenTool,
   RotateCcw,
+  Send,
   Trash2,
   X,
 } from 'lucide-react';
-import { downloadPartnerDeckPdf, getPartnerDeckFilename } from '../lib/partnerDeckPdf';
+import {
+  GmailAuthError,
+  connectGmailAccount,
+  createGmailDraft,
+  disconnectGmailAccount,
+  initGmailAuth,
+  sendGmailMessage,
+  validateEmailList,
+} from '../lib/gmailIntegration';
+import {
+  downloadPartnerDeckPdf,
+  generatePartnerDeckPdfBlob,
+  getPartnerDeckFilename,
+} from '../lib/partnerDeckPdf';
 import { isSafeImageSrc } from '../lib/supabase';
 import { DriveEvent, ImpactMetrics, SiteSettings } from '../types/advocacy';
 
@@ -321,10 +338,47 @@ export function PartnerEmailModal({
   const [copiedRich, setCopiedRich] = useState(false);
   const [copiedPlain, setCopiedPlain] = useState(false);
 
+  // Connected Gmail API state (access token is kept in memory only, never persisted)
+  const [gmailToken, setGmailToken] = useState<string | null>(null);
+  const [gmailAccountEmail, setGmailAccountEmail] = useState<string | null>(null);
+  const [gmailConnecting, setGmailConnecting] = useState(false);
+  const [gmailNotice, setGmailNotice] = useState<{
+    tone: 'error' | 'success' | 'info';
+    text: string;
+  } | null>(null);
+  const [creatingDraft, setCreatingDraft] = useState(false);
+  const [createdDraft, setCreatedDraft] = useState<{
+    url: string;
+    filename: string;
+    hasSigImage: boolean;
+  } | null>(null);
+  const [showSendConfirm, setShowSendConfirm] = useState(false);
+  const [sendingEmail, setSendingEmail] = useState(false);
+  const [sentEmailInfo, setSentEmailInfo] = useState<{
+    toList: string[];
+    filename: string;
+  } | null>(null);
+  const [showManualOptions, setShowManualOptions] = useState(false);
+
   const sigFileInputRef = useRef<HTMLInputElement>(null);
   const drawCanvasRef = useRef<HTMLCanvasElement>(null);
   const isDrawingRef = useRef(false);
   const wasOpenRef = useRef(false);
+
+  // Listen to Firebase Auth state so token is cleared automatically on sign-out
+  useEffect(() => {
+    const unsubscribe = initGmailAuth(
+      (signedInUser, accessToken) => {
+        setGmailAccountEmail(signedInUser.email ?? null);
+        setGmailToken(accessToken);
+      },
+      () => {
+        setGmailToken(null);
+        setGmailAccountEmail(null);
+      }
+    );
+    return unsubscribe;
+  }, []);
 
   // Sync signature settings safely to localStorage whenever updated
   useEffect(() => {
@@ -349,6 +403,10 @@ export function PartnerEmailModal({
       setManualEdited(false);
       setPdfDownloaded(false);
       setShowDrawPad(false);
+      setCreatedDraft(null);
+      setSentEmailInfo(null);
+      setShowSendConfirm(false);
+      setGmailNotice(null);
       setSignature(readStoredSignature(settings));
       const tpl = buildTemplateCopy({
         audience: nextAudience,
@@ -452,6 +510,209 @@ export function PartnerEmailModal({
     setSubject(tpl.subject);
     setBody(tpl.body);
     onNotify('Email template refreshed.');
+  };
+
+  const handleConnectGmail = async () => {
+    setGmailConnecting(true);
+    setGmailNotice(null);
+    try {
+      const { user, accessToken } = await connectGmailAccount();
+      setGmailToken(accessToken);
+      setGmailAccountEmail(user.email ?? null);
+      onNotify(
+        user.email
+          ? `Connected Gmail (${user.email}) — ready to attach PDF & signature automatically!`
+          : 'Gmail connected — ready to attach PDF & signature automatically!'
+      );
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Google sign-in was cancelled or blocked. Please allow pop-ups and try again.';
+      setGmailNotice({ tone: 'error', text: message });
+    } finally {
+      setGmailConnecting(false);
+    }
+  };
+
+  const handleDisconnectGmail = async () => {
+    try {
+      await disconnectGmailAccount();
+    } catch {
+      // Ignore sign-out error
+    }
+    setGmailToken(null);
+    setGmailAccountEmail(null);
+    setCreatedDraft(null);
+    setSentEmailInfo(null);
+    setGmailNotice({ tone: 'info', text: 'Gmail disconnected.' });
+  };
+
+  const validateRecipientsForGmail = (requireTo: boolean) => {
+    const toCheck = validateEmailList(toEmail);
+    const ccCheck = validateEmailList(ccEmail);
+    if (toCheck.invalid.length > 0) {
+      setGmailNotice({
+        tone: 'error',
+        text: `Please fix invalid recipient email: ${toCheck.invalid.join(', ')}`,
+      });
+      return null;
+    }
+    if (ccCheck.invalid.length > 0) {
+      setGmailNotice({
+        tone: 'error',
+        text: `Please fix invalid CC email: ${ccCheck.invalid.join(', ')}`,
+      });
+      return null;
+    }
+    if (requireTo && toCheck.valid.length === 0) {
+      setGmailNotice({
+        tone: 'error',
+        text: 'Please enter a valid recipient email address (To) before sending.',
+      });
+      return null;
+    }
+    if (!subject.trim()) {
+      setGmailNotice({ tone: 'error', text: 'Please add an email subject first.' });
+      return null;
+    }
+    return { toList: toCheck.valid, ccList: ccCheck.valid };
+  };
+
+  const buildPdfPayloadForGmail = () =>
+    generatePartnerDeckPdfBlob({
+      settings,
+      metrics,
+      events,
+      availableGroups,
+      communityPostsCount,
+      activeMunicipalities,
+      coverageLabel,
+      coverageLocationLine,
+      liveBaseUrl: baseLiveUrl,
+    });
+
+  const handleCreateGmailDraft = async () => {
+    if (!gmailToken) {
+      setGmailNotice({ tone: 'info', text: 'Please sign in with Google first.' });
+      return;
+    }
+    const recipients = validateRecipientsForGmail(false);
+    if (!recipients) return;
+
+    setCreatingDraft(true);
+    setGmailNotice(null);
+    setSentEmailInfo(null);
+    setCreatedDraft(null);
+    try {
+      const { blob, filename } = await buildPdfPayloadForGmail();
+      const draft = await createGmailDraft(
+        {
+          to: recipients.toList,
+          cc: recipients.ccList,
+          subject: subject.trim(),
+          bodyText: body.trim(),
+          signature,
+          pdfBlob: blob,
+          pdfFilename: filename,
+        },
+        gmailToken,
+        gmailAccountEmail
+      );
+      setCreatedDraft({
+        url: draft.openDraftUrl,
+        filename,
+        hasSigImage: Boolean(signature.imageDataUrl && isSafeImageSrc(signature.imageDataUrl)),
+      });
+      setGmailNotice({
+        tone: 'success',
+        text: 'Draft saved in your Gmail with the PDF attached and signature embedded.',
+      });
+      onNotify('Gmail draft ready with PDF attachment and signature!');
+    } catch (err) {
+      if (err instanceof GmailAuthError) {
+        setGmailToken(null);
+        setGmailAccountEmail(null);
+        setGmailNotice({ tone: 'error', text: err.message });
+      } else {
+        setGmailNotice({
+          tone: 'error',
+          text:
+            err instanceof Error
+              ? err.message
+              : 'Could not create the Gmail draft. Please try again.',
+        });
+      }
+    } finally {
+      setCreatingDraft(false);
+    }
+  };
+
+  const handleRequestSendEmail = () => {
+    if (!gmailToken) {
+      setGmailNotice({ tone: 'info', text: 'Please sign in with Google first.' });
+      return;
+    }
+    const recipients = validateRecipientsForGmail(true);
+    if (!recipients) return;
+    setGmailNotice(null);
+    setShowSendConfirm(true);
+  };
+
+  const handleConfirmSendEmail = async () => {
+    if (!gmailToken) {
+      setShowSendConfirm(false);
+      setGmailNotice({ tone: 'error', text: 'Please sign in with Google again.' });
+      return;
+    }
+    const recipients = validateRecipientsForGmail(true);
+    if (!recipients) {
+      setShowSendConfirm(false);
+      return;
+    }
+
+    setSendingEmail(true);
+    setGmailNotice(null);
+    try {
+      const { blob, filename } = await buildPdfPayloadForGmail();
+      await sendGmailMessage(
+        {
+          to: recipients.toList,
+          cc: recipients.ccList,
+          subject: subject.trim(),
+          bodyText: body.trim(),
+          signature,
+          pdfBlob: blob,
+          pdfFilename: filename,
+        },
+        gmailToken
+      );
+      setShowSendConfirm(false);
+      setCreatedDraft(null);
+      setSentEmailInfo({ toList: recipients.toList, filename });
+      setGmailNotice({
+        tone: 'success',
+        text: `Email sent via Gmail to ${recipients.toList.join(', ')} with the PDF and signature included.`,
+      });
+      onNotify(`Email sent to ${recipients.toList.join(', ')}!`);
+    } catch (err) {
+      setShowSendConfirm(false);
+      if (err instanceof GmailAuthError) {
+        setGmailToken(null);
+        setGmailAccountEmail(null);
+        setGmailNotice({ tone: 'error', text: err.message });
+      } else {
+        setGmailNotice({
+          tone: 'error',
+          text:
+            err instanceof Error
+              ? err.message
+              : 'Could not send the email via Gmail. Please try again.',
+        });
+      }
+    } finally {
+      setSendingEmail(false);
+    }
   };
 
   const handleDownloadPdf = async () => {
@@ -630,7 +891,7 @@ export function PartnerEmailModal({
               Prepare Partnership Email
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Customize by recipient, download the PDF pitch deck, attach {signature.name || 'Patrick'}’s signature, and open straight in your logged-in Gmail.
+              Customize by recipient, then create a ready Gmail draft (or send directly) with {signature.name || 'Patrick'}’s signature image embedded and the 9-slide PDF deck automatically attached.
             </p>
           </div>
           <button
@@ -943,102 +1204,342 @@ export function PartnerEmailModal({
                 )}
               </div>
 
-              {/* PDF Attachment Step */}
-              <div className="rounded-2xl border border-[#D8F3DC] bg-[#ECFDF3]/80 p-4 space-y-3">
+              {/* Primary Automatic Gmail Draft & Send Card */}
+              <div className="rounded-2xl border border-[#D8F3DC] bg-[#ECFDF3]/75 p-4 space-y-3">
                 <div className="space-y-1">
                   <p className="text-xs font-semibold text-[#1B4332]">
-                    Step 1 — Download Partnership Deck PDF
+                    Auto-Attach PDF &amp; Embed Signature in Gmail
                   </p>
                   <p className="text-[11px] text-slate-600 leading-relaxed">
-                    Generates a 9-slide widescreen PDF customized for <strong>{coverageLabel}</strong> ({expectedPdfName}).
+                    Connect Gmail once per session to automatically embed{' '}
+                    <strong>{signature.name.trim() || 'Patrick'}’s signature</strong> and attach{' '}
+                    <strong>{expectedPdfName}</strong>.
                   </p>
                 </div>
 
-                <button
-                  type="button"
-                  disabled={downloadingPdf}
-                  onClick={handleDownloadPdf}
-                  className="w-full min-h-[42px] px-4 rounded-xl bg-white hover:bg-[#D8F3DC]/60 border border-[#1B4332]/20 text-[#1B4332] text-xs sm:text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-                >
-                  {downloadingPdf ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin text-[#0F766E]" />
-                      <span>Building 9-Slide PDF...</span>
-                    </>
-                  ) : pdfDownloaded ? (
-                    <>
-                      <Check className="w-4 h-4 text-[#0F766E]" />
-                      <span>PDF Downloaded — Click to Redownload</span>
-                    </>
-                  ) : (
-                    <>
-                      <Download className="w-4 h-4 text-[#0F766E]" />
-                      <span>Download Deck PDF</span>
-                    </>
-                  )}
-                </button>
-              </div>
-
-              {/* Gmail Launch Step */}
-              <div className="rounded-2xl border border-slate-200 bg-white p-4 space-y-2.5">
-                <p className="text-xs font-semibold text-[#1B4332]">
-                  Step 2 — Open Pre-Filled Draft in Gmail
-                </p>
-
-                <a
-                  href={gmailComposeUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-full min-h-[46px] px-4 rounded-xl bg-[#1B4332] hover:bg-[#122E22] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors"
-                >
-                  <Mail className="w-4 h-4 text-[#D8F3DC]" />
-                  <span>Open in Gmail</span>
-                  <ExternalLink className="w-3.5 h-3.5 opacity-80" />
-                </a>
-
-                <button
-                  type="button"
-                  onClick={handleCopyRichEmail}
-                  className="w-full min-h-[40px] px-3 rounded-xl border border-[#1B4332]/25 bg-[#ECFDF3]/55 hover:bg-[#D8F3DC] text-[#1B4332] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  {copiedRich ? (
-                    <Check className="w-3.5 h-3.5 text-[#0F766E]" />
-                  ) : (
-                    <Copy className="w-3.5 h-3.5 text-[#0F766E]" />
-                  )}
-                  <span>
-                    {copiedRich
-                      ? 'Copied With Signature!'
-                      : 'Copy Email + Signature Image (Paste in Gmail)'}
-                  </span>
-                </button>
-
-                <div className="grid grid-cols-2 gap-2">
+                {!gmailToken ? (
                   <button
                     type="button"
-                    onClick={handleCopyPlainText}
-                    className="min-h-[36px] px-3 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    disabled={gmailConnecting}
+                    onClick={handleConnectGmail}
+                    className="w-full min-h-[44px] px-4 rounded-xl bg-white hover:bg-slate-50 border border-slate-300 shadow-xs text-slate-800 text-sm font-medium inline-flex items-center justify-center gap-2.5 transition-colors cursor-pointer disabled:opacity-60"
                   >
-                    {copiedPlain ? <Check className="w-3.5 h-3.5 text-[#0F766E]" /> : <Copy className="w-3.5 h-3.5" />}
-                    <span>{copiedPlain ? 'Copied' : 'Copy Text'}</span>
+                    {gmailConnecting ? (
+                      <Loader2 className="w-4 h-4 animate-spin text-[#0F766E]" />
+                    ) : (
+                      <svg
+                        version="1.1"
+                        xmlns="http://www.w3.org/2000/svg"
+                        viewBox="0 0 48 48"
+                        className="w-[18px] h-[18px] shrink-0"
+                        aria-hidden="true"
+                      >
+                        <path
+                          fill="#EA4335"
+                          d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+                        />
+                        <path
+                          fill="#4285F4"
+                          d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+                        />
+                        <path
+                          fill="#FBBC05"
+                          d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+                        />
+                        <path
+                          fill="#34A853"
+                          d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+                        />
+                      </svg>
+                    )}
+                    <span>{gmailConnecting ? 'Connecting Gmail...' : 'Sign in with Google'}</span>
                   </button>
-                  <a
-                    href={mailtoHref}
-                    className="min-h-[36px] px-3 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-medium inline-flex items-center justify-center gap-1.5"
-                  >
-                    <Mail className="w-3.5 h-3.5" />
-                    <span>Mail App</span>
-                  </a>
-                </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 rounded-xl bg-white border border-[#1B4332]/15 px-3 py-2 text-xs">
+                      <div className="min-w-0">
+                        <p className="text-[10px] font-medium text-[#0F766E]">Connected Gmail</p>
+                        <p className="font-semibold text-[#1B4332] truncate">
+                          {gmailAccountEmail || 'Google Account'}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleDisconnectGmail}
+                        className="shrink-0 min-h-[30px] px-2.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600 text-[11px] font-medium inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        <LogOut className="w-3 h-3" />
+                        <span>Switch</span>
+                      </button>
+                    </div>
 
-                <p className="text-[11px] text-slate-500 leading-relaxed pt-0.5">
-                  Browser links pre-fill your open Gmail automatically, so simply drag the downloaded PDF file into the draft before hitting Send. To include Patrick’s signature image, paste using <strong>Copy Email + Signature Image</strong>.
-                </p>
+                    <button
+                      type="button"
+                      disabled={creatingDraft || sendingEmail}
+                      onClick={handleCreateGmailDraft}
+                      className="w-full min-h-[46px] px-4 rounded-xl bg-[#1B4332] hover:bg-[#122E22] text-white text-sm font-semibold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:opacity-60"
+                    >
+                      {creatingDraft ? (
+                        <>
+                          <Loader2 className="w-4 h-4 animate-spin text-[#D8F3DC]" />
+                          <span>Saving Draft With PDF &amp; Signature...</span>
+                        </>
+                      ) : (
+                        <>
+                          <Mail className="w-4 h-4 text-[#D8F3DC]" />
+                          <span>Create Draft in Gmail</span>
+                        </>
+                      )}
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={creatingDraft || sendingEmail}
+                      onClick={handleRequestSendEmail}
+                      className="w-full min-h-[40px] px-4 rounded-xl bg-white hover:bg-[#D8F3DC]/60 border border-[#1B4332]/25 text-[#1B4332] text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+                    >
+                      <Send className="w-3.5 h-3.5 text-[#0F766E]" />
+                      <span>Send Email Directly Now</span>
+                    </button>
+                  </div>
+                )}
+
+                {gmailNotice && (
+                  <p
+                    className={`rounded-xl px-3 py-2 text-[11px] leading-relaxed ${
+                      gmailNotice.tone === 'error'
+                        ? 'bg-red-50 text-red-700 border border-red-200'
+                        : gmailNotice.tone === 'success'
+                          ? 'bg-white text-[#1B4332] border border-[#0F766E]/30'
+                          : 'bg-slate-50 text-slate-600 border border-slate-200'
+                    }`}
+                  >
+                    {gmailNotice.text}
+                  </p>
+                )}
+
+                {createdDraft && (
+                  <div className="rounded-xl bg-white border border-[#0F766E]/35 p-3 space-y-2">
+                    <div className="flex items-start gap-2 text-xs text-[#1B4332]">
+                      <Check className="w-4 h-4 text-[#0F766E] shrink-0 mt-0.5" />
+                      <div className="space-y-0.5">
+                        <p className="font-semibold">Ready inside your Gmail Drafts!</p>
+                        <p className="text-[11px] text-slate-600">
+                          Attached: <strong>{createdDraft.filename}</strong>
+                          <br />
+                          Signature:{' '}
+                          <strong>
+                            {createdDraft.hasSigImage
+                              ? 'Handwritten image embedded inline'
+                              : 'Formatted text signature'}
+                          </strong>
+                        </p>
+                      </div>
+                    </div>
+                    <a
+                      href={createdDraft.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full min-h-[40px] px-3.5 rounded-xl bg-[#0F766E] hover:bg-[#0D625B] text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+                    >
+                      <span>Open Ready Draft in Gmail</span>
+                      <ExternalLink className="w-3.5 h-3.5" />
+                    </a>
+                  </div>
+                )}
+
+                {sentEmailInfo && (
+                  <div className="rounded-xl bg-white border border-[#0F766E]/35 p-3 flex items-start gap-2 text-xs text-[#1B4332]">
+                    <Check className="w-4 h-4 text-[#0F766E] shrink-0 mt-0.5" />
+                    <div>
+                      <p className="font-semibold">Email sent successfully</p>
+                      <p className="text-[11px] text-slate-600 mt-0.5">
+                        Sent to <strong>{sentEmailInfo.toList.join(', ')}</strong> with{' '}
+                        <strong>{sentEmailInfo.filename}</strong> and signature included.
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Collapsible Manual Download / Copy Fallback */}
+              <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setShowManualOptions((prev) => !prev)}
+                  className="w-full px-4 py-3 flex items-center justify-between gap-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  <span>Manual Download &amp; Copy Options</span>
+                  {showManualOptions ? (
+                    <ChevronUp className="w-4 h-4 text-slate-500" />
+                  ) : (
+                    <ChevronDown className="w-4 h-4 text-slate-500" />
+                  )}
+                </button>
+                {showManualOptions && (
+                  <div className="px-4 pb-4 pt-1 border-t border-slate-100 space-y-2">
+                    <button
+                      type="button"
+                      disabled={downloadingPdf}
+                      onClick={handleDownloadPdf}
+                      className="w-full min-h-[38px] px-3 rounded-xl bg-[#ECFDF3] hover:bg-[#D8F3DC] border border-[#1B4332]/20 text-[#1B4332] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                    >
+                      {downloadingPdf ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0F766E]" />
+                      ) : pdfDownloaded ? (
+                        <Check className="w-3.5 h-3.5 text-[#0F766E]" />
+                      ) : (
+                        <Download className="w-3.5 h-3.5 text-[#0F766E]" />
+                      )}
+                      <span>
+                        {downloadingPdf
+                          ? 'Building PDF...'
+                          : pdfDownloaded
+                            ? 'PDF Downloaded — Redownload'
+                            : 'Download Deck PDF'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleCopyRichEmail}
+                      className="w-full min-h-[36px] px-3 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700 text-xs font-medium inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      {copiedRich ? (
+                        <Check className="w-3.5 h-3.5 text-[#0F766E]" />
+                      ) : (
+                        <Copy className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {copiedRich
+                          ? 'Copied With Signature!'
+                          : 'Copy Email + Signature Image'}
+                      </span>
+                    </button>
+
+                    <div className="grid grid-cols-3 gap-1.5">
+                      <button
+                        type="button"
+                        onClick={handleCopyPlainText}
+                        className="min-h-[34px] px-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600 text-[11px] font-medium inline-flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        {copiedPlain ? (
+                          <Check className="w-3 h-3 text-[#0F766E]" />
+                        ) : (
+                          <Copy className="w-3 h-3" />
+                        )}
+                        <span>{copiedPlain ? 'Copied' : 'Text'}</span>
+                      </button>
+                      <a
+                        href={gmailComposeUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="min-h-[34px] px-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600 text-[11px] font-medium inline-flex items-center justify-center gap-1"
+                      >
+                        <ExternalLink className="w-3 h-3" />
+                        <span>Gmail Link</span>
+                      </a>
+                      <a
+                        href={mailtoHref}
+                        className="min-h-[34px] px-2 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-600 text-[11px] font-medium inline-flex items-center justify-center gap-1"
+                      >
+                        <Mail className="w-3 h-3" />
+                        <span>Mail App</span>
+                      </a>
+                    </div>
+                  </div>
+                )}
               </div>
             </div>
           </div>
         </div>
       </div>
+
+      {/* Explicit Send Confirmation Dialog (Mandatory before sending email via Gmail API) */}
+      {showSendConfirm && (
+        <div
+          className="fixed inset-0 z-[85] bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="confirm-send-partner-email-title"
+          onClick={() => !sendingEmail && setShowSendConfirm(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-2xl bg-white shadow-2xl border border-slate-200 p-6 space-y-4 animate-modal-enter"
+          >
+            <div className="space-y-1">
+              <h4
+                id="confirm-send-partner-email-title"
+                className="font-display text-xl font-semibold text-[#1B4332]"
+              >
+                Send Partnership Email?
+              </h4>
+              <p className="text-xs text-slate-500">
+                Please double-check the details before sending from{' '}
+                <strong>{gmailAccountEmail || 'your Gmail account'}</strong>.
+              </p>
+            </div>
+
+            <div className="rounded-xl bg-[#F8FAFC] border border-slate-200 p-3.5 text-xs space-y-2 text-slate-700">
+              <div>
+                <span className="text-slate-400">To: </span>
+                <span className="font-semibold text-[#1B4332]">{toEmail.trim()}</span>
+              </div>
+              {ccEmail.trim() && (
+                <div>
+                  <span className="text-slate-400">CC: </span>
+                  <span className="font-medium">{ccEmail.trim()}</span>
+                </div>
+              )}
+              <div>
+                <span className="text-slate-400">Subject: </span>
+                <span className="font-medium text-slate-900">{subject.trim()}</span>
+              </div>
+              <div>
+                <span className="text-slate-400">Attachment: </span>
+                <span className="font-medium text-[#0F766E]">{expectedPdfName}</span>
+              </div>
+              <div>
+                <span className="text-slate-400">Signature: </span>
+                <span className="font-medium">
+                  {signature.name.trim() || 'Patrick'}
+                  {signature.imageDataUrl ? ' (with embedded signature image)' : ' (text only)'}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                disabled={sendingEmail}
+                onClick={() => setShowSendConfirm(false)}
+                className="min-h-[42px] px-4 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer disabled:opacity-60"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={sendingEmail}
+                onClick={handleConfirmSendEmail}
+                className="min-h-[42px] px-5 rounded-xl bg-[#1B4332] hover:bg-[#122E22] text-white text-xs font-semibold inline-flex items-center gap-2 cursor-pointer disabled:opacity-60"
+              >
+                {sendingEmail ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin text-[#D8F3DC]" />
+                    <span>Sending...</span>
+                  </>
+                ) : (
+                  <>
+                    <Send className="w-3.5 h-3.5 text-[#D8F3DC]" />
+                    <span>Confirm &amp; Send Email</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
