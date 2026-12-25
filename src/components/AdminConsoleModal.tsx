@@ -1,12 +1,17 @@
 import { ChangeEvent, FormEvent, useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
   Bell,
   CheckCircle2,
+  ExternalLink,
+  Handshake,
   ImagePlus,
   Loader2,
   Mail,
   MapPin,
+  Pencil,
   Plus,
   RotateCcw,
   Save,
@@ -27,6 +32,8 @@ import { isSafeImageSrc, isValidEmail } from '../lib/supabase';
 import {
   BroadcastNotification,
   DriveEvent,
+  PartnerCategory,
+  PartnerCollaborator,
   PartnerInquiry,
   PartnerInquiryStatus,
   ResetAppDataOptions,
@@ -36,7 +43,16 @@ import {
 } from '../types/advocacy';
 import { ImageWithFallback } from './ImageWithFallback';
 
-export type AdminTab = 'coverage' | 'cms' | 'about' | 'inquiries' | 'broadcast' | 'drives' | 'roles' | 'reset';
+export type AdminTab =
+  | 'coverage'
+  | 'partners'
+  | 'cms'
+  | 'about'
+  | 'inquiries'
+  | 'broadcast'
+  | 'drives'
+  | 'roles'
+  | 'reset';
 
 interface AdminConsoleModalProps {
   isOpen: boolean;
@@ -72,6 +88,14 @@ const INQUIRY_STATUS_OPTIONS: { value: PartnerInquiryStatus; label: string }[] =
   { value: 'contacted', label: 'Contacted' },
 ];
 
+const PARTNER_CATEGORY_OPTIONS: PartnerCategory[] = [
+  'LGU / Barangay',
+  'School / Youth',
+  'Corporate Sponsor',
+  'NGO / Community',
+  'Media / Civic',
+];
+
 export function AdminConsoleModal({
   isOpen,
   initialTab = 'cms',
@@ -104,6 +128,14 @@ export function AdminConsoleModal({
   );
   const [coverageDraft, setCoverageDraft] = useState<string[]>(settings.activeMunicipalities);
   const [coverageSearch, setCoverageSearch] = useState('');
+  const [editingPartnerId, setEditingPartnerId] = useState<string | null>(null);
+  const [partnerName, setPartnerName] = useState('');
+  const [partnerCategory, setPartnerCategory] = useState<PartnerCategory>('LGU / Barangay');
+  const [partnerLogoUrl, setPartnerLogoUrl] = useState('');
+  const [partnerDescription, setPartnerDescription] = useState('');
+  const [partnerWebsiteUrl, setPartnerWebsiteUrl] = useState('');
+  const [uploadingPartnerLogo, setUploadingPartnerLogo] = useState(false);
+  const [confirmDeletePartnerId, setConfirmDeletePartnerId] = useState<string | null>(null);
   const [pushTitle, setPushTitle] = useState('');
   const [pushBody, setPushBody] = useState('');
   const [search, setSearch] = useState('');
@@ -122,6 +154,7 @@ export function AdminConsoleModal({
 
   const portraitInputRef = useRef<HTMLInputElement>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
+  const partnerLogoInputRef = useRef<HTMLInputElement>(null);
   const wasOpenRef = useRef(false);
 
   useEffect(() => {
@@ -130,6 +163,13 @@ export function AdminConsoleModal({
       setCoverageDraft(settings.activeMunicipalities);
       setCoverageMode(settings.activeMunicipalities.length > 0 ? 'custom' : 'all');
       setCoverageSearch('');
+      setEditingPartnerId(null);
+      setPartnerName('');
+      setPartnerCategory('LGU / Barangay');
+      setPartnerLogoUrl('');
+      setPartnerDescription('');
+      setPartnerWebsiteUrl('');
+      setConfirmDeletePartnerId(null);
       setTab(initialTab);
       setResetConfirmText('');
       setResetError(null);
@@ -195,6 +235,129 @@ export function AdminConsoleModal({
     } else {
       onNotify('Could not save coverage filter. Please try again.');
     }
+  };
+
+  const resetPartnerForm = () => {
+    setEditingPartnerId(null);
+    setPartnerName('');
+    setPartnerCategory('LGU / Barangay');
+    setPartnerLogoUrl('');
+    setPartnerDescription('');
+    setPartnerWebsiteUrl('');
+  };
+
+  const handlePartnerLogoUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingPartnerLogo(true);
+    try {
+      const url = await onUploadImage('event-photos', 'partners', file);
+      setPartnerLogoUrl(url);
+      onNotify('Official logo uploaded. Click "Add Partner" to publish.');
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Could not upload logo.');
+    } finally {
+      setUploadingPartnerLogo(false);
+    }
+  };
+
+  const handleSavePartner = async (e: FormEvent) => {
+    e.preventDefault();
+    const trimmedName = partnerName.trim();
+    const trimmedLogo = partnerLogoUrl.trim();
+    const trimmedWebsite = partnerWebsiteUrl.trim();
+    const trimmedDesc = partnerDescription.trim();
+
+    if (!trimmedName) {
+      onNotify('Please enter the partner or collaborator name.');
+      return;
+    }
+    if (!trimmedLogo || !isSafeImageSrc(trimmedLogo)) {
+      onNotify('Please upload the official logo or paste a valid https:// image URL.');
+      return;
+    }
+    if (trimmedWebsite && !/^https?:\/\//i.test(trimmedWebsite)) {
+      onNotify('Website URL must start with https:// or http://');
+      return;
+    }
+
+    const currentList = settings.partners ?? [];
+    let nextList: PartnerCollaborator[];
+    if (editingPartnerId) {
+      nextList = currentList.map((item) =>
+        item.id === editingPartnerId
+          ? {
+              id: item.id,
+              name: trimmedName,
+              logoUrl: trimmedLogo,
+              category: partnerCategory,
+              ...(trimmedDesc ? { description: trimmedDesc } : {}),
+              ...(trimmedWebsite ? { websiteUrl: trimmedWebsite } : {}),
+            }
+          : item
+      );
+    } else {
+      const newEntry: PartnerCollaborator = {
+        id:
+          typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+            ? crypto.randomUUID()
+            : `partner-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        name: trimmedName,
+        logoUrl: trimmedLogo,
+        category: partnerCategory,
+        ...(trimmedDesc ? { description: trimmedDesc } : {}),
+        ...(trimmedWebsite ? { websiteUrl: trimmedWebsite } : {}),
+      };
+      nextList = [...currentList, newEntry];
+    }
+
+    setSaving(true);
+    const ok = await onSaveSettings({ partners: nextList });
+    setSaving(false);
+    if (ok) {
+      onNotify(
+        editingPartnerId
+          ? `Updated ${trimmedName}.`
+          : `Added ${trimmedName} to Partnerships!`
+      );
+      resetPartnerForm();
+    } else {
+      onNotify('Could not save partner. Please try again.');
+    }
+  };
+
+  const handleEditPartner = (partner: PartnerCollaborator) => {
+    setEditingPartnerId(partner.id);
+    setPartnerName(partner.name);
+    setPartnerCategory(partner.category);
+    setPartnerLogoUrl(partner.logoUrl);
+    setPartnerDescription(partner.description ?? '');
+    setPartnerWebsiteUrl(partner.websiteUrl ?? '');
+  };
+
+  const handleMovePartner = async (index: number, direction: -1 | 1) => {
+    const list = [...(settings.partners ?? [])];
+    const targetIndex = index + direction;
+    if (targetIndex < 0 || targetIndex >= list.length) return;
+    const [item] = list.splice(index, 1);
+    list.splice(targetIndex, 0, item);
+    setSaving(true);
+    const ok = await onSaveSettings({ partners: list });
+    setSaving(false);
+    if (!ok) {
+      onNotify('Could not reorder partners.');
+    }
+  };
+
+  const handleDeletePartner = async (partnerId: string) => {
+    const nextList = (settings.partners ?? []).filter((p) => p.id !== partnerId);
+    setSaving(true);
+    const ok = await onSaveSettings({ partners: nextList });
+    setSaving(false);
+    setConfirmDeletePartnerId(null);
+    if (editingPartnerId === partnerId) resetPartnerForm();
+    onNotify(ok ? 'Partner removed.' : 'Could not remove partner.');
   };
 
   const filteredUsers = users.filter(
@@ -406,6 +569,7 @@ export function AdminConsoleModal({
 
   const tabs: { key: AdminTab; label: string; badge?: number; danger?: boolean }[] = [
     { key: 'coverage', label: 'Coverage Areas' },
+    { key: 'partners', label: 'Partners', badge: (settings.partners ?? []).length || undefined },
     { key: 'cms', label: 'CMS & Social' },
     { key: 'about', label: 'About Advocate' },
     { key: 'inquiries', label: 'Inquiries', badge: newInquiriesCount },
@@ -660,6 +824,288 @@ export function AdminConsoleModal({
               </span>
             </button>
           </form>
+        )}
+
+        {tab === 'partners' && (
+          <div className="p-6 space-y-6">
+            <form onSubmit={handleSavePartner} className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 sm:p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <p className="text-sm font-semibold text-[#1B4332] flex items-center gap-1.5">
+                    <Handshake className="w-4 h-4 text-[#0F766E]" />
+                    <span>{editingPartnerId ? 'Edit Partner / Collaborator' : 'Add Official Partner / Collaborator'}</span>
+                  </p>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Upload the official logo to display it in the public Partnership area and Partner Deck.
+                  </p>
+                </div>
+                {editingPartnerId && (
+                  <button
+                    type="button"
+                    onClick={resetPartnerForm}
+                    className="min-h-[34px] px-3 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                  >
+                    Cancel Edit
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-start">
+                {/* Official Logo Preview & Uploader */}
+                <div className="sm:col-span-4 space-y-2">
+                  <div className="w-full aspect-[16/10] rounded-xl border border-slate-200 bg-white p-3 flex items-center justify-center overflow-hidden">
+                    {partnerLogoUrl && isSafeImageSrc(partnerLogoUrl) ? (
+                      <ImageWithFallback
+                        src={partnerLogoUrl}
+                        alt={partnerName || 'Partner logo preview'}
+                        className="max-w-full max-h-full w-auto h-auto object-contain"
+                      />
+                    ) : (
+                      <div className="text-center text-slate-400 space-y-1">
+                        <ImagePlus className="w-6 h-6 mx-auto" />
+                        <p className="text-[11px]">Official logo preview</p>
+                      </div>
+                    )}
+                  </div>
+
+                  <input
+                    ref={partnerLogoInputRef}
+                    type="file"
+                    accept="image/*"
+                    onChange={handlePartnerLogoUpload}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    disabled={uploadingPartnerLogo}
+                    onClick={() => partnerLogoInputRef.current?.click()}
+                    className="w-full min-h-[40px] px-3 rounded-xl border border-[#1B4332]/25 bg-white hover:bg-[#ECFDF3] text-[#1B4332] text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                  >
+                    {uploadingPartnerLogo ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>Uploading...</span>
+                      </>
+                    ) : (
+                      <>
+                        <ImagePlus className="w-3.5 h-3.5 text-[#0F766E]" />
+                        <span>{partnerLogoUrl ? 'Replace Logo' : 'Upload Logo Photo'}</span>
+                      </>
+                    )}
+                  </button>
+                  <p className="text-[11px] text-slate-500 text-center">
+                    PNG, JPG, WebP, or GIF (max 4 MB)
+                  </p>
+                </div>
+
+                {/* Partner Details */}
+                <div className="sm:col-span-8 space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-medium text-slate-600 mb-1">
+                        Partner / Organization Name
+                      </label>
+                      <input
+                        required
+                        type="text"
+                        maxLength={100}
+                        value={partnerName}
+                        onChange={(e) => setPartnerName(e.target.value)}
+                        placeholder="e.g., Municipality of Santa Maria"
+                        className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 bg-white text-sm"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-slate-600 mb-1">
+                        Partner Type
+                      </label>
+                      <select
+                        value={partnerCategory}
+                        onChange={(e) => setPartnerCategory(e.target.value as PartnerCategory)}
+                        className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 bg-white text-sm"
+                      >
+                        {PARTNER_CATEGORY_OPTIONS.map((cat) => (
+                          <option key={cat} value={cat}>
+                            {cat}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">
+                      Logo Image URL <span className="text-slate-400 font-normal">(auto-filled on upload, or paste https:// link)</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={partnerLogoUrl}
+                      onChange={(e) => setPartnerLogoUrl(e.target.value)}
+                      placeholder="https://..."
+                      className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 bg-white text-sm"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">
+                      Short Note / Role <span className="text-slate-400 font-normal">(optional)</span>
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={200}
+                      value={partnerDescription}
+                      onChange={(e) => setPartnerDescription(e.target.value)}
+                      placeholder="e.g., Official host for Santa Maria coastal cleanups"
+                      className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 bg-white text-sm"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-slate-600 mb-1">
+                      Official Website or Facebook Page <span className="text-slate-400 font-normal">(optional)</span>
+                    </label>
+                    <input
+                      type="url"
+                      value={partnerWebsiteUrl}
+                      onChange={(e) => setPartnerWebsiteUrl(e.target.value)}
+                      placeholder="https://facebook.com/..."
+                      className="w-full min-h-[42px] px-3 rounded-xl border border-slate-300 bg-white text-sm"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={saving || uploadingPartnerLogo}
+                className="w-full min-h-[46px] rounded-xl bg-[#1B4332] hover:bg-[#122E22] disabled:opacity-55 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+              >
+                {saving ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : editingPartnerId ? (
+                  <Save className="w-4 h-4" />
+                ) : (
+                  <Plus className="w-4 h-4" />
+                )}
+                <span>
+                  {editingPartnerId ? 'Save Partner Changes' : 'Add Partner to Public Page'}
+                </span>
+              </button>
+            </form>
+
+            {/* Saved Partners List */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-sm font-semibold text-[#1B4332]">
+                  Featured Partners ({(settings.partners ?? []).length})
+                </h4>
+                <span className="text-xs text-slate-500">Shown in the Partnership area</span>
+              </div>
+
+              {(settings.partners ?? []).length === 0 ? (
+                <p className="text-sm text-slate-500 text-center py-8 rounded-xl border border-dashed border-slate-200">
+                  No partner logos added yet. Upload your first collaborator above.
+                </p>
+              ) : (
+                <div className="space-y-2.5">
+                  {(settings.partners ?? []).map((partner, idx, arr) => (
+                    <div
+                      key={partner.id}
+                      className="rounded-xl border border-slate-200 bg-white p-3.5 flex flex-col sm:flex-row sm:items-center gap-3.5"
+                    >
+                      <div className="w-24 h-16 rounded-lg bg-[#F8FAFC] border border-slate-100 p-2 flex items-center justify-center shrink-0">
+                        <ImageWithFallback
+                          src={partner.logoUrl}
+                          alt={`${partner.name} logo`}
+                          className="max-w-full max-h-full w-auto h-auto object-contain"
+                        />
+                      </div>
+
+                      <div className="min-w-0 flex-1 space-y-0.5">
+                        <p className="text-sm font-semibold text-[#1B4332] truncate">
+                          {partner.name}
+                        </p>
+                        <p className="text-xs font-medium text-[#0F766E]">{partner.category}</p>
+                        {partner.description && (
+                          <p className="text-xs text-slate-500 line-clamp-1">
+                            {partner.description}
+                          </p>
+                        )}
+                        {partner.websiteUrl && (
+                          <a
+                            href={partner.websiteUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-[11px] text-slate-500 hover:text-[#0F766E] truncate max-w-full"
+                          >
+                            <ExternalLink className="w-3 h-3 shrink-0" />
+                            <span className="truncate">{partner.websiteUrl}</span>
+                          </a>
+                        )}
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 self-start sm:self-center shrink-0">
+                        <button
+                          type="button"
+                          disabled={idx === 0 || saving}
+                          onClick={() => handleMovePartner(idx, -1)}
+                          aria-label={`Move ${partner.name} up`}
+                          className="min-h-[36px] min-w-[36px] rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-35 inline-flex items-center justify-center cursor-pointer"
+                        >
+                          <ArrowUp className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === arr.length - 1 || saving}
+                          onClick={() => handleMovePartner(idx, 1)}
+                          aria-label={`Move ${partner.name} down`}
+                          className="min-h-[36px] min-w-[36px] rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50 disabled:opacity-35 inline-flex items-center justify-center cursor-pointer"
+                        >
+                          <ArrowDown className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleEditPartner(partner)}
+                          className="min-h-[36px] px-3 rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50 text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Pencil className="w-3.5 h-3.5" />
+                          <span>Edit</span>
+                        </button>
+
+                        {confirmDeletePartnerId === partner.id ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => handleDeletePartner(partner.id)}
+                              className="min-h-[36px] px-2.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer"
+                            >
+                              Confirm
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeletePartnerId(null)}
+                              className="min-h-[36px] px-2.5 rounded-lg bg-slate-100 text-slate-700 text-xs font-medium cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeletePartnerId(partner.id)}
+                            aria-label={`Remove ${partner.name}`}
+                            className="min-h-[36px] min-w-[36px] rounded-lg border border-red-200 text-red-700 hover:bg-red-50 inline-flex items-center justify-center cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
         )}
 
         {tab === 'cms' && (

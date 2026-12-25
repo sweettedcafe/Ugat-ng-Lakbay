@@ -138,6 +138,22 @@ export interface AdvocatePillar {
   detail: string;
 }
 
+export type PartnerCategory =
+  | 'LGU / Barangay'
+  | 'School / Youth'
+  | 'Corporate Sponsor'
+  | 'NGO / Community'
+  | 'Media / Civic';
+
+export interface PartnerCollaborator {
+  id: string;
+  name: string;
+  logoUrl: string;
+  category: PartnerCategory;
+  description?: string;
+  websiteUrl?: string;
+}
+
 export interface SiteSettings {
   appName: string;
   tagline: string;
@@ -160,6 +176,8 @@ export interface SiteSettings {
   hideSampleSites: boolean;
   /** Empty array means Whole Ilocos Sur (all 34 cities/municipalities) */
   activeMunicipalities: string[];
+  /** Official partner & collaborator logos managed by Admin */
+  partners: PartnerCollaborator[];
 }
 
 export interface ResetAppDataOptions {

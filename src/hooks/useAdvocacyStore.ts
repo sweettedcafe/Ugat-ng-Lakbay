@@ -24,6 +24,8 @@ import {
   DriveEvent,
   ImpactLogEntry,
   ImpactMetrics,
+  PartnerCategory,
+  PartnerCollaborator,
   PartnerInquiry,
   PartnerInquiryStatus,
   PublicVolunteerProfile,
@@ -183,6 +185,50 @@ function normalizeGalleryUrls(raw: unknown): string[] {
     .slice(0, 6);
 }
 
+const ALLOWED_PARTNER_CATEGORIES: PartnerCategory[] = [
+  'LGU / Barangay',
+  'School / Youth',
+  'Corporate Sponsor',
+  'NGO / Community',
+  'Media / Civic',
+];
+
+function normalizePartners(raw: unknown): PartnerCollaborator[] {
+  if (!Array.isArray(raw)) return [];
+  const cleaned: PartnerCollaborator[] = [];
+  for (let idx = 0; idx < raw.length && cleaned.length < 40; idx += 1) {
+    const item = raw[idx];
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const name = typeof rec.name === 'string' ? rec.name.trim().slice(0, 100) : '';
+    const logoUrl = typeof rec.logoUrl === 'string' ? rec.logoUrl.trim() : '';
+    if (!name || !isSafeImageSrc(logoUrl)) continue;
+    const rawCat = typeof rec.category === 'string' ? rec.category : '';
+    const category: PartnerCategory = ALLOWED_PARTNER_CATEGORIES.includes(
+      rawCat as PartnerCategory
+    )
+      ? (rawCat as PartnerCategory)
+      : 'NGO / Community';
+    const description =
+      typeof rec.description === 'string' ? rec.description.trim().slice(0, 220) : '';
+    const rawWebsite = typeof rec.websiteUrl === 'string' ? rec.websiteUrl.trim() : '';
+    const websiteUrl = rawWebsite && isSafeHttpUrl(rawWebsite) ? rawWebsite : '';
+    const id =
+      typeof rec.id === 'string' && rec.id.trim()
+        ? rec.id.trim().slice(0, 80)
+        : `partner-${idx}-${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 24)}`;
+    cleaned.push({
+      id,
+      name,
+      logoUrl,
+      category,
+      ...(description ? { description } : {}),
+      ...(websiteUrl ? { websiteUrl } : {}),
+    });
+  }
+  return cleaned;
+}
+
 function normalizeSettings(raw: Partial<SiteSettings>): SiteSettings {
   return {
     ...INITIAL_SITE_SETTINGS,
@@ -194,6 +240,7 @@ function normalizeSettings(raw: Partial<SiteSettings>): SiteSettings {
     aboutPillars: normalizePillars(raw.aboutPillars),
     hideSampleSites: Boolean(raw.hideSampleSites),
     activeMunicipalities: normalizeActiveMunicipalities(raw.activeMunicipalities),
+    partners: normalizePartners(raw.partners),
   };
 }
 
@@ -386,6 +433,7 @@ export function useAdvocacyStore(
         activeMunicipalities: Array.isArray(d.active_municipalities)
           ? normalizeActiveMunicipalities(d.active_municipalities)
           : prev.activeMunicipalities,
+        partners: Array.isArray(d.partners) ? normalizePartners(d.partners) : prev.partners,
       }));
     }
 
@@ -806,6 +854,7 @@ export function useAdvocacyStore(
             activeMunicipalities: Array.isArray(d.active_municipalities)
               ? normalizeActiveMunicipalities(d.active_municipalities)
               : prev.activeMunicipalities,
+            partners: Array.isArray(d.partners) ? normalizePartners(d.partners) : prev.partners,
           }));
         }
       )
@@ -1580,6 +1629,9 @@ export function useAdvocacyStore(
           safePatch.activeMunicipalities
         );
       }
+      if (safePatch.partners !== undefined) {
+        safePatch.partners = normalizePartners(safePatch.partners);
+      }
 
       setSiteSettings((prev) => ({ ...prev, ...safePatch }));
 
@@ -1608,6 +1660,9 @@ export function useAdvocacyStore(
         if (safePatch.activeMunicipalities !== undefined) {
           dbPatch.active_municipalities = safePatch.activeMunicipalities;
         }
+        if (safePatch.partners !== undefined) {
+          dbPatch.partners = safePatch.partners;
+        }
 
         const { data: updatedRow, error } = await supabase
           .from('site_settings')
@@ -1617,9 +1672,13 @@ export function useAdvocacyStore(
           .maybeSingle();
 
         if (error) {
-          // Graceful fallback if DB hasn't run the new active_municipalities migration yet
-          if (isMissingColumnError(error) && 'active_municipalities' in dbPatch) {
+          // Graceful fallback if DB hasn't run optional additive migrations yet
+          if (
+            isMissingColumnError(error) &&
+            ('active_municipalities' in dbPatch || 'partners' in dbPatch)
+          ) {
             delete dbPatch.active_municipalities;
+            delete dbPatch.partners;
             if (Object.keys(dbPatch).length > 2) {
               const { error: retryErr } = await supabase
                 .from('site_settings')
@@ -1643,7 +1702,10 @@ export function useAdvocacyStore(
             .from('site_settings')
             .upsert({ id: 1, ...dbPatch }, { onConflict: 'id' });
           if (upsertErr) {
-            if (isMissingColumnError(upsertErr) && 'active_municipalities' in dbPatch) {
+            if (
+              isMissingColumnError(upsertErr) &&
+              ('active_municipalities' in dbPatch || 'partners' in dbPatch)
+            ) {
               return true;
             }
             if (safePatch.hideSampleSites !== undefined) {

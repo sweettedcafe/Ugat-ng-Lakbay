@@ -42,6 +42,7 @@ import partnerCommunityPlanting from '../assets/images/partner_community_plantin
 import partnerSatelliteCoast from '../assets/images/partner_satellite_coast_1798188999363.jpg';
 import { ILOCOS_SUR_PRIORITY_AREAS } from '../data/priorityAreas';
 import { ILOCOS_SUR_LGUS, isCoverageRestricted, isMunicipalityActive } from '../lib/coverage';
+import { isSafeImageSrc } from '../lib/supabase';
 import { DriveEvent, ImpactMetrics, SiteSettings } from '../types/advocacy';
 import { TREE_STAGES } from './LivingTreeCard';
 
@@ -978,6 +979,35 @@ export function PartnerPitchPage({
                 </div>
               ))}
             </div>
+
+            {(settings.partners ?? []).filter((p) => p.name.trim() && isSafeImageSrc(p.logoUrl))
+              .length > 0 && (
+              <div className="rounded-2xl bg-white border border-slate-200/90 px-5 py-4 space-y-3">
+                <p className="text-xs font-semibold text-[#1B4332]">
+                  Current Official Partners &amp; Collaborators
+                </p>
+                <div className="flex flex-wrap items-center gap-3">
+                  {(settings.partners ?? [])
+                    .filter((p) => p.name.trim() && isSafeImageSrc(p.logoUrl))
+                    .slice(0, 8)
+                    .map((partner) => (
+                      <div
+                        key={partner.id}
+                        className="h-12 px-3 rounded-xl bg-[#F8FAFC] border border-slate-200/80 inline-flex items-center gap-2.5"
+                      >
+                        <img
+                          src={partner.logoUrl}
+                          alt={`${partner.name} logo`}
+                          className="h-7 w-auto max-w-[72px] object-contain"
+                        />
+                        <span className="text-xs font-medium text-slate-700 whitespace-nowrap">
+                          {partner.name}
+                        </span>
+                      </div>
+                    ))}
+                </div>
+              </div>
+            )}
           </div>
         );
 

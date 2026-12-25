@@ -193,6 +193,7 @@ create table if not exists public.site_settings (
   footer_text text not null default 'Ugat ng Lakbay · Ilocos Sur, Philippines.',
   hide_sample_sites boolean not null default false,
   active_municipalities jsonb not null default '[]'::jsonb,
+  partners jsonb not null default '[]'::jsonb,
   updated_by uuid references public.profiles (id) on delete set null,
   updated_at timestamptz not null default now()
 );
@@ -207,6 +208,7 @@ alter table public.site_settings add column if not exists advocate_gallery_urls 
 alter table public.site_settings add column if not exists about_pillars jsonb not null default '[{"number":"01.","title":"Coastal Stewardship","detail":"Regular shoreline sweeps with full waste sorting and weigh-ins so barangays know exactly what debris reaches their coasts."},{"number":"02.","title":"Native Roots & Mangroves","detail":"Planting climate-resilient Rhizophora propagules and native hardwood saplings suited to Ilocos Sur estuaries and ridges."},{"number":"03.","title":"Action Beyond the Stage","detail":"Documented dates, local volunteer rosters, and transparent counts built to outlast a single pageant season."}]'::jsonb;
 alter table public.site_settings add column if not exists hide_sample_sites boolean not null default false;
 alter table public.site_settings add column if not exists active_municipalities jsonb not null default '[]'::jsonb;
+alter table public.site_settings add column if not exists partners jsonb not null default '[]'::jsonb;
 
 insert into public.site_settings (id) values (1) on conflict (id) do nothing;
 

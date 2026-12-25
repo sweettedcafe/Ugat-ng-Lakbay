@@ -16,6 +16,7 @@ import { Navbar, AppPage } from './components/Navbar';
 import { OrganizerManagerModal } from './components/OrganizerManagerModal';
 import { OfflineIndicator } from './components/OfflineIndicator';
 import { PartnerModal } from './components/PartnerModal';
+import { PartnersSection } from './components/PartnersSection';
 import { PrivacyPolicyModal } from './components/PrivacyPolicyModal';
 import { ProfileModal } from './components/ProfileModal';
 import { InstallAppBanner, PWAInstallButton } from './components/PWAInstallButton';
@@ -915,6 +916,17 @@ export default function App() {
               isAdmin={isAdmin}
               onEditAbout={() => {
                 setAdminInitialTab('about');
+                setAdminModalOpen(true);
+              }}
+              onPartnerClick={() => setPartnerModalOpen(true)}
+            />
+
+            <PartnersSection
+              partners={siteSettings.partners ?? []}
+              coverageLabel={coverageLabel}
+              isAdmin={isAdmin}
+              onManagePartners={() => {
+                setAdminInitialTab('partners');
                 setAdminModalOpen(true);
               }}
               onPartnerClick={() => setPartnerModalOpen(true)}

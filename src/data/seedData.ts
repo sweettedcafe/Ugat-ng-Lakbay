@@ -64,6 +64,7 @@ export const INITIAL_SITE_SETTINGS: SiteSettings = {
   footerText: 'Ugat ng Lakbay · Ilocos Sur, Philippines.',
   hideSampleSites: false,
   activeMunicipalities: [],
+  partners: [],
 };
 
 export const INITIAL_METRICS: ImpactMetrics = {
