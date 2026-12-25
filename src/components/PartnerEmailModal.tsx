@@ -19,9 +19,11 @@ import {
 } from 'lucide-react';
 import {
   GmailAuthError,
+  GmailSignInError,
   connectGmailAccount,
   createGmailDraft,
   disconnectGmailAccount,
+  getFirebaseAuthorizedDomainsUrl,
   initGmailAuth,
   sendGmailMessage,
   validateEmailList,
@@ -359,6 +361,8 @@ export function PartnerEmailModal({
     filename: string;
   } | null>(null);
   const [showManualOptions, setShowManualOptions] = useState(false);
+  const [unauthorizedHost, setUnauthorizedHost] = useState<string | null>(null);
+  const [copiedHost, setCopiedHost] = useState(false);
 
   const sigFileInputRef = useRef<HTMLInputElement>(null);
   const drawCanvasRef = useRef<HTMLCanvasElement>(null);
@@ -407,6 +411,7 @@ export function PartnerEmailModal({
       setSentEmailInfo(null);
       setShowSendConfirm(false);
       setGmailNotice(null);
+      setUnauthorizedHost(null);
       setSignature(readStoredSignature(settings));
       const tpl = buildTemplateCopy({
         audience: nextAudience,
@@ -515,6 +520,7 @@ export function PartnerEmailModal({
   const handleConnectGmail = async () => {
     setGmailConnecting(true);
     setGmailNotice(null);
+    setUnauthorizedHost(null);
     try {
       const { user, accessToken } = await connectGmailAccount();
       setGmailToken(accessToken);
@@ -525,13 +531,31 @@ export function PartnerEmailModal({
           : 'Gmail connected — ready to attach PDF & signature automatically!'
       );
     } catch (err) {
-      const message =
-        err instanceof Error && err.message
-          ? err.message
-          : 'Google sign-in was cancelled or blocked. Please allow pop-ups and try again.';
-      setGmailNotice({ tone: 'error', text: message });
+      if (err instanceof GmailSignInError && err.code === 'auth/unauthorized-domain') {
+        setUnauthorizedHost(err.hostname || window.location.hostname);
+        setShowManualOptions(true);
+        setGmailNotice({ tone: 'error', text: err.message });
+      } else {
+        const message =
+          err instanceof Error && err.message
+            ? err.message
+            : 'Google sign-in was cancelled or blocked. Please allow pop-ups and try again.';
+        setGmailNotice({ tone: 'error', text: message });
+      }
     } finally {
       setGmailConnecting(false);
+    }
+  };
+
+  const handleCopyUnauthorizedHost = async () => {
+    if (!unauthorizedHost) return;
+    try {
+      await navigator.clipboard.writeText(unauthorizedHost);
+      setCopiedHost(true);
+      onNotify(`Copied "${unauthorizedHost}" — paste it into Firebase Authorized domains.`);
+      window.setTimeout(() => setCopiedHost(false), 2000);
+    } catch {
+      onNotify('Could not copy automatically — please highlight and copy the domain name.');
     }
   };
 
@@ -545,6 +569,7 @@ export function PartnerEmailModal({
     setGmailAccountEmail(null);
     setCreatedDraft(null);
     setSentEmailInfo(null);
+    setUnauthorizedHost(null);
     setGmailNotice({ tone: 'info', text: 'Gmail disconnected.' });
   };
 
@@ -891,7 +916,7 @@ export function PartnerEmailModal({
               Prepare Partnership Email
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Customize by recipient, then create a ready Gmail draft (or send directly) with {signature.name || 'Patrick'}’s signature image embedded and the 9-slide PDF deck automatically attached.
+              Customize by recipient, then create a ready Gmail draft (or send directly) with {signature.name.trim() || 'Patrick'}’s signature image embedded and the 9-slide PDF deck automatically attached.
             </p>
           </div>
           <button
@@ -1062,7 +1087,7 @@ export function PartnerEmailModal({
                       Sender Signature (Saved Automatically)
                     </h4>
                     <p className="text-[11px] text-slate-500">
-                      Attach {signature.name || 'Patrick'}’s handwritten signature image or draw one below.
+                      Attach {signature.name.trim() || 'Patrick'}’s handwritten signature image or draw one below.
                     </p>
                   </div>
                 </div>
@@ -1304,18 +1329,61 @@ export function PartnerEmailModal({
                   </div>
                 )}
 
-                {gmailNotice && (
-                  <p
-                    className={`rounded-xl px-3 py-2 text-[11px] leading-relaxed ${
-                      gmailNotice.tone === 'error'
-                        ? 'bg-red-50 text-red-700 border border-red-200'
-                        : gmailNotice.tone === 'success'
-                          ? 'bg-white text-[#1B4332] border border-[#0F766E]/30'
-                          : 'bg-slate-50 text-slate-600 border border-slate-200'
-                    }`}
-                  >
-                    {gmailNotice.text}
-                  </p>
+                {unauthorizedHost ? (
+                  <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 space-y-2 text-[11px] text-amber-950 leading-relaxed">
+                    <p className="font-semibold">One-time domain setup needed for Google Sign-In</p>
+                    <p>
+                      Add this website domain to <strong>Authorized domains</strong> inside Firebase Authentication, save, wait a few seconds, then click <strong>Sign in with Google</strong> again:
+                    </p>
+                    <div className="flex items-center gap-1.5 rounded-lg bg-white border border-amber-200 px-2.5 py-1.5">
+                      <code className="flex-1 min-w-0 truncate text-[11px] font-mono text-slate-800">
+                        {unauthorizedHost}
+                      </code>
+                      <button
+                        type="button"
+                        onClick={handleCopyUnauthorizedHost}
+                        className="shrink-0 min-h-[26px] px-2 rounded-md border border-slate-200 hover:bg-slate-50 text-slate-700 font-semibold inline-flex items-center gap-1 cursor-pointer"
+                      >
+                        {copiedHost ? (
+                          <>
+                            <Check className="w-3 h-3 text-[#0F766E]" />
+                            <span>Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" />
+                            <span>Copy</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    <a
+                      href={getFirebaseAuthorizedDomainsUrl()}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="w-full min-h-[34px] px-3 rounded-lg bg-amber-900 hover:bg-amber-950 text-white font-semibold inline-flex items-center justify-center gap-1.5 transition-colors"
+                    >
+                      <span>Open Firebase Authorized Domains</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                    <p className="text-[10px] text-amber-900/80">
+                      Path: Authentication → Settings → Authorized domains → Add domain. You can also use the manual options below right now.
+                    </p>
+                  </div>
+                ) : (
+                  gmailNotice && (
+                    <p
+                      className={`rounded-xl px-3 py-2 text-[11px] leading-relaxed ${
+                        gmailNotice.tone === 'error'
+                          ? 'bg-red-50 text-red-700 border border-red-200'
+                          : gmailNotice.tone === 'success'
+                            ? 'bg-white text-[#1B4332] border border-[#0F766E]/30'
+                            : 'bg-slate-50 text-slate-600 border border-slate-200'
+                      }`}
+                    >
+                      {gmailNotice.text}
+                    </p>
+                  )
                 )}
 
                 {createdDraft && (

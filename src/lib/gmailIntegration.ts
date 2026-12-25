@@ -43,6 +43,72 @@ export class GmailAuthError extends Error {
   }
 }
 
+export class GmailSignInError extends Error {
+  code: string;
+  hostname: string;
+  constructor(code: string, message: string) {
+    super(message);
+    this.name = 'GmailSignInError';
+    this.code = code;
+    this.hostname = typeof window !== 'undefined' ? window.location.hostname : '';
+  }
+}
+
+export function getFirebaseProjectId(): string {
+  return firebaseConfig.projectId || '';
+}
+
+export function getFirebaseAuthorizedDomainsUrl(): string {
+  const projectId = getFirebaseProjectId();
+  return projectId
+    ? `https://console.firebase.google.com/project/${encodeURIComponent(projectId)}/authentication/settings`
+    : 'https://console.firebase.google.com/';
+}
+
+function mapFirebaseSignInError(err: unknown): GmailSignInError {
+  const rawCode =
+    err && typeof err === 'object' && 'code' in err && typeof (err as { code?: unknown }).code === 'string'
+      ? (err as { code: string }).code
+      : '';
+  const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
+
+  switch (rawCode) {
+    case 'auth/unauthorized-domain':
+      return new GmailSignInError(
+        rawCode,
+        `Google sign-in is not yet allowed on "${host}". Add it under Firebase Authentication → Settings → Authorized domains, then try again.`
+      );
+    case 'auth/popup-blocked':
+      return new GmailSignInError(
+        rawCode,
+        'Your browser blocked the Google sign-in pop-up. Allow pop-ups for this site and click Sign in with Google again.'
+      );
+    case 'auth/popup-closed-by-user':
+    case 'auth/cancelled-popup-request':
+      return new GmailSignInError(
+        rawCode,
+        'Google sign-in was closed before finishing. Click Sign in with Google to try again.'
+      );
+    case 'auth/operation-not-allowed':
+      return new GmailSignInError(
+        rawCode,
+        'Google Sign-In provider is not enabled in Firebase Authentication yet.'
+      );
+    case 'auth/network-request-failed':
+      return new GmailSignInError(
+        rawCode,
+        'Network error while connecting to Google. Check your connection and try again.'
+      );
+    default: {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Could not connect to Google. Please try again.';
+      return new GmailSignInError(rawCode || 'auth/unknown', msg);
+    }
+  }
+}
+
 export function initGmailAuth(
   onAuthSuccess?: (user: User, token: string) => void,
   onAuthFailure?: () => void
@@ -76,11 +142,17 @@ export async function connectGmailAccount(): Promise<{
     const result = await signInWithPopup(auth, provider);
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (!credential?.accessToken) {
-      throw new Error('Could not obtain Gmail access permission. Please try again.');
+      throw new GmailSignInError(
+        'auth/missing-access-token',
+        'Could not obtain Gmail access permission. Please try signing in again.'
+      );
     }
     cachedAccessToken = credential.accessToken;
     cachedUserEmail = result.user.email ?? null;
     return { user: result.user, accessToken: cachedAccessToken };
+  } catch (err) {
+    if (err instanceof GmailSignInError) throw err;
+    throw mapFirebaseSignInError(err);
   } finally {
     isSigningIn = false;
   }
