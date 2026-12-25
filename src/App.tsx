@@ -651,14 +651,35 @@ export default function App() {
       );
     }
 
+    const partnerMetrics = coverageRestricted
+      ? {
+          trashKg: visibleLogs.reduce((sum, entry) => sum + (Number(entry.trashKgAdded) || 0), 0),
+          seedlingsPlanted: visibleLogs.reduce(
+            (sum, entry) => sum + (Number(entry.seedlingsAdded) || 0),
+            0
+          ),
+          activeVolunteers: Math.max(
+            visiblePublicProfiles.length,
+            visibleLogs.reduce((sum, entry) => sum + (Number(entry.volunteersAdded) || 0), 0)
+          ),
+          drivesCompleted:
+            visibleEvents.filter((evt) => evt.isCompleted).length ||
+            visibleLogs.filter((entry) => entry.driveCompleted).length,
+          lastUpdated: metrics.lastUpdated,
+        }
+      : metrics;
+
     return (
       <>
         <PartnerPitchPage
           settings={siteSettings}
-          metrics={metrics}
-          events={events}
+          metrics={partnerMetrics}
+          events={visibleEvents}
           availableGroups={availableGroups}
-          communityPostsCount={communityPosts.length}
+          communityPostsCount={visibleCommunityPosts.length}
+          activeMunicipalities={activeMunicipalities}
+          coverageLabel={coverageLabel}
+          coverageLocationLine={coverageLocationLine}
           onExit={() => handleNavigate('home', '#top')}
           onOpenPartnerModal={() => setPartnerModalOpen(true)}
           onNotify={notify}

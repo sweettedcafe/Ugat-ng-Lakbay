@@ -6,14 +6,17 @@ import {
   Building2,
   Camera,
   Check,
+  Compass,
   Copy,
   Download,
   ExternalLink,
+  Eye,
   FileCheck2,
   Filter,
   Globe,
   GraduationCap,
   Handshake,
+  Layers,
   Leaf,
   Lock,
   MapPin,
@@ -22,6 +25,7 @@ import {
   Minimize2,
   Printer,
   QrCode,
+  Satellite,
   Share2,
   ShieldCheck,
   Smartphone,
@@ -29,16 +33,20 @@ import {
   Trees,
   Users,
   X,
+  ZoomIn,
 } from 'lucide-react';
 import partnerHeroCoast from '../assets/images/partner_hero_coast_1797963286781.jpg';
 import partnerFieldWeighIn from '../assets/images/partner_field_weighin_1797963289506.jpg';
 import partnerBeforeAfterDocs from '../assets/images/partner_before_after_docs_1797963289726.jpg';
 import partnerCommunityPlanting from '../assets/images/partner_community_planting_1797963291787.jpg';
+import partnerSatelliteCoast from '../assets/images/partner_satellite_coast_1798188999363.jpg';
+import { ILOCOS_SUR_PRIORITY_AREAS } from '../data/priorityAreas';
+import { ILOCOS_SUR_LGUS, isCoverageRestricted, isMunicipalityActive } from '../lib/coverage';
 import { DriveEvent, ImpactMetrics, SiteSettings } from '../types/advocacy';
 import { TREE_STAGES } from './LivingTreeCard';
 
 const DEFAULT_LIVE_URL = 'https://ugat-ng-lakbay-drab.vercel.app';
-const TOTAL_SLIDES = 8;
+const TOTAL_SLIDES = 9;
 
 const SLIDE_TITLES = [
   'Overview',
@@ -46,6 +54,7 @@ const SLIDE_TITLES = [
   'Free Benefits',
   'Group Tracking',
   'Documentation',
+  'Satellite & Coverage',
   'All Features',
   'Partnerships',
   'Get Started',
@@ -68,6 +77,9 @@ interface PartnerPitchPageProps {
   events: DriveEvent[];
   availableGroups: string[];
   communityPostsCount: number;
+  activeMunicipalities?: string[];
+  coverageLabel?: string;
+  coverageLocationLine?: string;
   onExit: () => void;
   onOpenPartnerModal: () => void;
   onNotify: (msg: string) => void;
@@ -79,6 +91,9 @@ export function PartnerPitchPage({
   events,
   availableGroups,
   communityPostsCount,
+  activeMunicipalities = [],
+  coverageLabel = 'Ilocos Sur',
+  coverageLocationLine = 'Ilocos Sur, Philippines',
   onExit,
   onOpenPartnerModal,
   onNotify,
@@ -95,8 +110,21 @@ export function PartnerPitchPage({
   const deckUrl = `${baseLiveUrl}/partners`;
   const activeQrUrl = qrTarget === 'deck' ? deckUrl : baseLiveUrl;
 
+  const coverageRestricted = isCoverageRestricted(activeMunicipalities);
   const upcomingCount = useMemo(() => events.filter((e) => !e.isCompleted).length, [events]);
   const completedCount = useMemo(() => events.filter((e) => e.isCompleted).length, [events]);
+  const activePriorityAreas = useMemo(
+    () =>
+      ILOCOS_SUR_PRIORITY_AREAS.filter((area) =>
+        isMunicipalityActive(area.municipality, activeMunicipalities)
+      ),
+    [activeMunicipalities]
+  );
+  const santaMariaCount = useMemo(
+    () =>
+      ILOCOS_SUR_PRIORITY_AREAS.filter((area) => area.municipality === 'Santa Maria').length,
+    []
+  );
 
   const goNext = useCallback(() => {
     setSlideIndex((prev) => Math.min(TOTAL_SLIDES - 1, prev + 1));
@@ -236,7 +264,7 @@ export function PartnerPitchPage({
             <div className="relative z-10 w-full p-7 sm:p-12 lg:p-14 grid grid-cols-1 lg:grid-cols-12 gap-8 items-end">
               <div className="lg:col-span-8 space-y-5">
                 <p className="text-xs sm:text-sm font-medium text-[#D8F3DC] tracking-wide">
-                  Partnership Proposal <span className="mx-2 opacity-60">·</span> Ilocos Sur, Philippines <span className="mx-2 opacity-60">·</span> 100% Free Platform
+                  Partnership Proposal <span className="mx-2 opacity-60">·</span> {coverageLocationLine} <span className="mx-2 opacity-60">·</span> 100% Free Platform
                 </p>
                 <h1
                   className="font-display text-4xl sm:text-5xl lg:text-6xl font-semibold tracking-tight leading-[1.04] text-white"
@@ -245,7 +273,7 @@ export function PartnerPitchPage({
                   One free home for every cleanup, planting, and report.
                 </h1>
                 <p className="text-base sm:text-lg text-[#ECFDF3]/90 max-w-2xl leading-relaxed">
-                  {settings.appName} helps barangay councils, SK youth groups, schools, NGOs, and corporate sponsors organize environmental drives, track live impact under your group name, and build automatic photo documentation—at zero cost.
+                  {settings.appName} helps barangay councils, SK youth groups, schools, NGOs, and corporate sponsors scout priority sites with free satellite views, organize drives locally or province-wide, track impact by group, and keep permanent photo proof—at zero cost.
                 </p>
 
                 {!isPrint && (
@@ -272,9 +300,13 @@ export function PartnerPitchPage({
                 <div className="pt-2 text-xs text-[#D8F3DC]/80 flex flex-wrap items-center gap-x-3 gap-y-1">
                   <span className="font-semibold text-white">₱0 Free Forever</span>
                   <span aria-hidden="true">·</span>
-                  <span>No subscription fees</span>
+                  <span>Free satellite site scouting</span>
                   <span aria-hidden="true">·</span>
-                  <span>Works on web, Android &amp; iOS</span>
+                  <span>
+                    {coverageRestricted
+                      ? `Focused on ${coverageLabel}`
+                      : `All ${ILOCOS_SUR_LGUS.length} Ilocos Sur cities & towns`}
+                  </span>
                 </div>
               </div>
 
@@ -360,7 +392,7 @@ export function PartnerPitchPage({
                 {settings.tagline}
               </p>
               <p className="text-xs sm:text-sm text-[#ECFDF3]/80 whitespace-nowrap shrink-0">
-                Built specifically for Ilocos Sur communities
+                Ready for one pilot town or all {ILOCOS_SUR_LGUS.length} Ilocos Sur LGUs
               </p>
             </div>
           </div>
@@ -403,24 +435,24 @@ export function PartnerPitchPage({
               <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {[
                   {
-                    icon: MapPin,
-                    title: 'Ready-Made Drive Page & RSVP',
-                    desc: 'Publish event details, map pins, meetup spots, and capacity limits in minutes. Volunteers reserve spots online and receive a unique digital badge.',
+                    icon: Satellite,
+                    title: 'Free Satellite Site Scouting',
+                    desc: 'Inspect suggested coastal, mangrove, and upland barangays up close with zoom-21 satellite, NASA imagery, Street View (360°), and 3D aerial links.',
                   },
                   {
                     icon: Filter,
                     title: 'Your Own Group Impact View',
-                    desc: 'Every drive you lead adds your organization name to the platform. Filter Measured Progress anytime to see your group’s exact totals.',
+                    desc: 'Every drive you lead adds your organization name to the directory. Filter Measured Progress anytime to see your group’s exact totals.',
                   },
                   {
                     icon: Camera,
                     title: 'Permanent Event Documentation',
-                    desc: 'Keep before-and-after photos, dates, coordinates, weigh-in numbers, and notes archived in one place for accomplishment and liquidation reports.',
+                    desc: 'Keep before-and-after photos, dates, coordinates, weigh-in numbers, and notes archived together for accomplishment and liquidation reports.',
                   },
                   {
                     icon: Share2,
-                    title: 'Higher Turnout & Visibility',
-                    desc: 'One-tap Facebook and Instagram sharing, scannable QR posters, and live broadcast alerts help bring more local volunteers to your site.',
+                    title: 'Ready-Made Drive Page & Turnout',
+                    desc: 'Publish event pins, RSVP badges, one-tap Facebook & Instagram sharing, QR posters, and live broadcast alerts to rally local volunteers.',
                   },
                 ].map(({ icon: Icon, title, desc }) => (
                   <div
@@ -518,8 +550,8 @@ export function PartnerPitchPage({
                     { label: 'Seedlings', value: metrics.seedlingsPlanted.toLocaleString() },
                     { label: 'Volunteers', value: metrics.activeVolunteers.toLocaleString() },
                     {
-                      label: 'Groups & Drives',
-                      value: `${availableGroups.length} · ${events.length}`,
+                      label: 'Groups · Priority Sites',
+                      value: `${availableGroups.length} · ${activePriorityAreas.length}`,
                     },
                   ].map((stat) => (
                     <div key={stat.label}>
@@ -593,7 +625,7 @@ export function PartnerPitchPage({
                   {
                     icon: Globe,
                     title: 'Permanent Map History',
-                    desc: 'Completed drives stay pinned on the interactive Ilocos Sur map with final totals—building a public timeline of every area your group restored.',
+                    desc: `Completed drives stay pinned on the ${coverageLabel} map with final totals and close-up satellite imagery—building a public timeline of restored areas.`,
                     use: 'Public & CSR transparency',
                   },
                 ].map(({ icon: Icon, title, desc, use }) => (
@@ -620,21 +652,141 @@ export function PartnerPitchPage({
           </div>
         );
 
-      /* SLIDE 6 — Complete Feature Showcase */
+      /* SLIDE 6 — Free Satellite Scouting & Flexible Local Rollout */
       case 5:
+        return (
+          <div className="space-y-6">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+              <div className="lg:col-span-6 flex flex-col gap-4">
+                <div className="space-y-2.5">
+                  <p className="text-xs sm:text-sm font-medium text-[#0F766E]">
+                    05. Smart Site Scouting &amp; Flexible Rollout
+                  </p>
+                  <h2 className={headingClass} style={{ textWrap: 'balance' }}>
+                    See where help is needed from space—then launch in one tap.
+                  </h2>
+                  <p className="text-sm sm:text-base text-slate-600 leading-relaxed">
+                    Partners never have to guess where to hold their next cleanup or planting. Explore suggested barangays in free high-res satellite view and focus the platform on one pilot town or all {ILOCOS_SUR_LGUS.length} municipalities.
+                  </p>
+                </div>
+
+                <div className="relative rounded-3xl overflow-hidden bg-[#122E22] flex-1 min-h-[225px]">
+                  <img
+                    src={partnerSatelliteCoast}
+                    alt="Aerial satellite view of Ilocos Sur shoreline, mangrove estuary, and upland hills"
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover"
+                  />
+                  <div
+                    aria-hidden="true"
+                    className="absolute inset-0 bg-gradient-to-t from-[#0C2118]/85 via-[#0C2118]/15 to-transparent"
+                  />
+                  <div className="absolute bottom-4 left-5 right-5 flex flex-col sm:flex-row sm:items-end justify-between gap-2 text-white">
+                    <div>
+                      <p className="text-[11px] font-mono text-[#D8F3DC]">
+                        {coverageRestricted ? `ACTIVE COVERAGE: ${coverageLabel.toUpperCase()}` : `ALL ${ILOCOS_SUR_LGUS.length} ILOCOS SUR LGUs`}
+                      </p>
+                      <p className="text-sm font-semibold">
+                        Free multi-layer satellite scouting up to zoom level 21
+                      </p>
+                    </div>
+                    <span className="font-mono text-xs text-[#D8F3DC] whitespace-nowrap shrink-0">
+                      {activePriorityAreas.length} mapped sites
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="lg:col-span-6 flex flex-col justify-between gap-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                  {[
+                    {
+                      icon: ZoomIn,
+                      title: 'Close-Up Satellite Zoom',
+                      desc: 'Switch seamlessly between Esri High-Res (zoom 21), Close-Up Google Maps satellite, NASA daily view, and topographic terrain.',
+                    },
+                    {
+                      icon: Eye,
+                      title: 'Street View & 3D Aerial',
+                      desc: 'Expand any site into a full-screen aerial inspector and open real 360° Street View or 3D view links to preview access roads before mobilizing.',
+                    },
+                    {
+                      icon: Compass,
+                      title: 'One-Tap Drive Launch',
+                      desc: 'Click any suggested coastal, mangrove, tree-planting, or erosion site to auto-fill exact GPS coordinates and barangay details into Create Drive.',
+                    },
+                    {
+                      icon: Layers,
+                      title: 'Start Local, Scale Anytime',
+                      desc: `Admins can focus the entire app on one pilot town—like Santa Maria (${santaMariaCount} coastal & upland barangays ready)—multi-select towns, or enable Whole Ilocos Sur.`,
+                    },
+                  ].map(({ icon: Icon, title, desc }) => (
+                    <div
+                      key={title}
+                      className="bg-white rounded-2xl border border-slate-200/90 p-5 space-y-2.5"
+                    >
+                      <span className="w-9 h-9 rounded-xl bg-[#ECFDF3] text-[#0F766E] inline-flex items-center justify-center">
+                        <Icon className="w-4 h-4" />
+                      </span>
+                      <h3 className="font-display text-lg font-semibold text-[#1B4332]">
+                        {title}
+                      </h3>
+                      <p className="text-xs sm:text-[13px] text-slate-600 leading-relaxed">
+                        {desc}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+
+                {/* Live Active Priority Sites Strip */}
+                <div className="rounded-2xl bg-[#ECFDF3] border border-[#D8F3DC] px-5 py-4 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-semibold text-[#1B4332]">
+                      Dynamic headings, maps &amp; barangays update automatically
+                    </p>
+                    <p className="font-mono text-[11px] text-[#0F766E]">
+                      Zero paid map API fees
+                    </p>
+                  </div>
+                  <p className="text-xs text-slate-600 leading-relaxed">
+                    {activePriorityAreas.length > 0 ? (
+                      <>
+                        Featured {coverageLabel} sites include{' '}
+                        <span className="font-medium text-[#1B4332]">
+                          {activePriorityAreas
+                            .slice(0, 4)
+                            .map((a) => `${a.name} (${a.municipality})`)
+                            .join(' · ')}
+                        </span>
+                        {activePriorityAreas.length > 4
+                          ? ` and ${activePriorityAreas.length - 4} more.`
+                          : '.'}
+                      </>
+                    ) : (
+                      `Ready to map priority barangays across ${coverageLabel} as drives launch.`
+                    )}
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+
+      /* SLIDE 7 — Complete Feature Showcase */
+      case 6:
         return (
           <div className="space-y-6">
             <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
               <div className="max-w-3xl">
                 <p className="text-xs sm:text-sm font-medium text-[#0F766E] mb-1.5">
-                  05. Full Platform Showcase
+                  06. Full Platform Showcase
                 </p>
                 <h2 className={headingClass} style={{ textWrap: 'balance' }}>
                   Everything built in to mobilize and retain volunteers.
                 </h2>
               </div>
               <p className="text-xs sm:text-sm text-slate-500 whitespace-nowrap shrink-0 tabular-nums">
-                {upcomingCount} upcoming · {completedCount} completed · {communityPostsCount} eco-posts
+                {upcomingCount} upcoming · {completedCount} completed · {activePriorityAreas.length} priority · {communityPostsCount} eco-posts
               </p>
             </div>
 
@@ -643,8 +795,8 @@ export function PartnerPitchPage({
                 {
                   index: '01.',
                   icon: MapPin,
-                  title: 'Interactive Map',
-                  desc: 'Browse cleanups and restored sites pinned across Ilocos Sur municipalities with instant RSVP.',
+                  title: 'High-Res Map (Zoom 21)',
+                  desc: `Browse ${coverageLabel} drives and restored sites with Esri satellite, Close-Up view, Street View (360°), and 3D aerial links.`,
                 },
                 {
                   index: '02.',
@@ -668,25 +820,25 @@ export function PartnerPitchPage({
                   index: '05.',
                   icon: Users,
                   title: 'Kuya Lakbay Guide',
-                  desc: 'Animated mascot in Filipino, Katutubo & Volunteer outfits answering in English, Tagalog & Ilocano.',
+                  desc: 'Lip-synced mascot with natural human-like conversation in English, Tagalog & spelling-tolerant Ilocano.',
                 },
                 {
                   index: '06.',
-                  icon: Share2,
-                  title: 'Sharing & Live Alerts',
-                  desc: 'One-tap Facebook & Instagram captions, QR posters, and real-time broadcast notifications.',
+                  icon: Layers,
+                  title: 'Pilot-to-Province Filter',
+                  desc: `Admin toggle focuses every map, drive, site, and heading on one town, multi-selected towns, or all ${ILOCOS_SUR_LGUS.length} LGUs.`,
                 },
                 {
                   index: '07.',
                   icon: Smartphone,
-                  title: 'Web & Mobile App',
-                  desc: 'Open instantly in any browser or install on Android and iOS home screens with offline indicator.',
+                  title: 'Web, Mobile & Alerts',
+                  desc: 'Install on Android and iOS home screens with live broadcast notifications, QR posters, and offline indicator.',
                 },
                 {
                   index: '08.',
                   icon: Lock,
                   title: 'RA 10173 Privacy',
-                  desc: 'Philippine Data Privacy Act compliant: private emails, JSON data export, and account deletion.',
+                  desc: 'Philippine Data Privacy Act compliant: private emails, JSON data export, and self-service account deletion.',
                 },
               ].map(({ index, icon: Icon, title, desc }) => (
                 <div
@@ -728,8 +880,8 @@ export function PartnerPitchPage({
           </div>
         );
 
-      /* SLIDE 7 — Who Should Partner & 3-Step Onboarding */
-      case 6:
+      /* SLIDE 8 — Who Should Partner & 3-Step Onboarding */
+      case 7:
         return (
           <div className="space-y-7">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 items-stretch">
@@ -755,10 +907,10 @@ export function PartnerPitchPage({
               <div className="lg:col-span-7 flex flex-col justify-between gap-5">
                 <div className="space-y-2">
                   <p className="text-xs sm:text-sm font-medium text-[#0F766E]">
-                    06. Who It’s Built For
+                    07. Who It’s Built For
                   </p>
                   <h2 className={headingClass} style={{ textWrap: 'balance' }}>
-                    Designed for every group protecting Ilocos Sur.
+                    Designed for every group protecting {coverageLabel}.
                   </h2>
                 </div>
 
@@ -767,7 +919,7 @@ export function PartnerPitchPage({
                     {
                       icon: Building2,
                       title: 'Barangay Councils & LGUs',
-                      desc: 'Publish official cleanups, coordinate residents in private chats, and document outcomes for municipal reports.',
+                      desc: 'Launch a focused municipal pilot, scout priority barangays via satellite, and archive official cleanup outcomes.',
                     },
                     {
                       icon: GraduationCap,
@@ -782,7 +934,7 @@ export function PartnerPitchPage({
                     {
                       icon: ShieldCheck,
                       title: 'NGOs & Fisherfolk Groups',
-                      desc: 'Keep restoration sites visible on the map year-round and rally volunteers whenever shorelines need care.',
+                      desc: 'Keep restoration sites visible in close-up satellite view year-round and rally volunteers whenever shorelines need care.',
                     },
                   ].map(({ icon: Icon, title, desc }) => (
                     <div
@@ -806,17 +958,17 @@ export function PartnerPitchPage({
                 {
                   num: 'Step 01',
                   title: 'Send a free partnership inquiry',
-                  desc: 'Takes under a minute using our in-app form—tell us your group and preferred drive.',
+                  desc: 'Tell us your group name, target town (or barangay), and preferred drive—takes under a minute.',
                 },
                 {
                   num: 'Step 02',
-                  title: 'Post your first drive with your group name',
-                  desc: 'Your organization is automatically added to the shared volunteer group directory.',
+                  title: 'Scout your site & publish under your group',
+                  desc: 'Pick a suggested satellite site or drop your own pin; your group joins the shared volunteer directory automatically.',
                 },
                 {
                   num: 'Step 03',
-                  title: 'Share your link & track everything live',
-                  desc: 'Watch RSVPs, chats, before/after photos, and group metrics build automatically.',
+                  title: 'Share your link & track proof live',
+                  desc: 'Watch RSVPs, chats, before/after photos, Street View links, and group totals build automatically.',
                 },
               ].map((step) => (
                 <div key={step.num} className="space-y-1">
@@ -829,24 +981,24 @@ export function PartnerPitchPage({
           </div>
         );
 
-      /* SLIDE 8 — Finale CTA & Shareable QR */
-      case 7:
+      /* SLIDE 9 — Finale CTA & Shareable QR */
+      case 8:
       default:
         return (
           <div className="rounded-3xl bg-gradient-to-br from-[#122E22] via-[#1B4332] to-[#0F766E] text-white p-8 sm:p-12 lg:p-14">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
               <div className="lg:col-span-7 space-y-5">
                 <p className="text-xs sm:text-sm font-medium text-[#D8F3DC]">
-                  07. Let’s Work Together · Free Forever
+                  08. Let’s Work Together · Free Forever
                 </p>
                 <h2
                   className="font-display text-3xl sm:text-5xl font-semibold leading-[1.08]"
                   style={{ textWrap: 'balance' }}
                 >
-                  Bring {settings.appName} to your next drive.
+                  Bring {settings.appName} to {coverageLabel}.
                 </h2>
                 <p className="text-base sm:text-lg text-[#ECFDF3]/90 leading-relaxed max-w-xl">
-                  Start documenting your environmental impact, organizing volunteers, and tracking group progress for free. Partner with us today—no cost, no technical hurdles.
+                  Start documenting your environmental impact, scouting priority sites via free satellite, and tracking group progress at zero cost. Partner with us today—no fees, no technical hurdles.
                 </p>
 
                 {!isPrint && (
@@ -889,7 +1041,7 @@ export function PartnerPitchPage({
                 <div className="pt-3 border-t border-white/15 text-xs sm:text-sm text-[#D8F3DC]/85 flex flex-wrap items-center gap-x-3 gap-y-1">
                   <span>{settings.contactEmail}</span>
                   <span aria-hidden="true">·</span>
-                  <span>Ilocos Sur, Philippines</span>
+                  <span>{coverageLocationLine}</span>
                   <span aria-hidden="true">·</span>
                   <span className="break-all">{baseLiveUrl}</span>
                 </div>
@@ -1169,7 +1321,7 @@ export function PartnerPitchPage({
         )}
       </div>
 
-      {/* Print-only 8-Page Landscape PDF Export Layout */}
+      {/* Print-only 9-Page Landscape PDF Export Layout */}
       <div className="hidden print:block partner-print-deck bg-white text-slate-900">
         {SLIDE_TITLES.map((title, idx) => (
           <section key={title} className="partner-print-slide">
