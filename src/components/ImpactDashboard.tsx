@@ -34,6 +34,8 @@ interface ImpactDashboardProps {
   events: DriveEvent[];
   publicProfiles: PublicVolunteerProfile[];
   availableGroups: string[];
+  coverageLabel?: string;
+  isCoverageRestricted?: boolean;
   onOpenQuickLog: () => void;
 }
 
@@ -97,6 +99,8 @@ export function ImpactDashboard({
   events,
   publicProfiles,
   availableGroups,
+  coverageLabel = 'Ilocos Sur',
+  isCoverageRestricted = false,
   onOpenQuickLog,
 }: ImpactDashboardProps) {
   const [showLogs, setShowLogs] = useState(false);
@@ -127,7 +131,7 @@ export function ImpactDashboard({
       matchesGroupFilter(p.groupName, selectedGroup)
     ).length;
 
-    if (!isFiltered) {
+    if (!isFiltered && !isCoverageRestricted) {
       return {
         filteredLogs,
         filteredEvents,
@@ -169,7 +173,7 @@ export function ImpactDashboard({
       drivesCompleted,
       loggedVolunteers,
     };
-  }, [events, isFiltered, logs, metrics, publicProfiles, selectedGroup]);
+  }, [events, isCoverageRestricted, isFiltered, logs, metrics, publicProfiles, selectedGroup]);
 
   const trashKg = useAnimatedNumber(filteredData.trashKg);
   const seedlings = useAnimatedNumber(filteredData.seedlingsPlanted);
@@ -255,10 +259,10 @@ export function ImpactDashboard({
             Measured Progress
           </p>
           <h2 className="font-display text-2xl sm:text-3xl lg:text-4xl font-semibold tracking-tight text-[#1B4332]">
-            Our Ilocos Sur impact so far
+            Our {coverageLabel} impact so far
           </h2>
           <p className="mt-2 text-sm text-slate-600">
-            Last updated {formatDate(metrics.lastUpdated)} <span aria-hidden="true" className="mx-1.5">·</span> Tallied from field weigh-ins and RSVP check-ins
+            Last updated {formatDate(metrics.lastUpdated)} <span aria-hidden="true" className="mx-1.5">·</span> Tallied from field weigh-ins and RSVP check-ins{isCoverageRestricted ? ` in ${coverageLabel}` : ''}
           </p>
         </div>
 

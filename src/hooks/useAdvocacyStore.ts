@@ -7,6 +7,7 @@ import {
   INITIAL_NOTIFICATIONS,
   INITIAL_SITE_SETTINGS,
 } from '../data/seedData';
+import { normalizeActiveMunicipalities } from '../lib/coverage';
 import { isSafeHttpUrl, isSafeImageSrc, isSupabaseConfigured, supabase } from '../lib/supabase';
 import {
   AdvocatePillar,
@@ -192,6 +193,7 @@ function normalizeSettings(raw: Partial<SiteSettings>): SiteSettings {
     advocateGalleryUrls: normalizeGalleryUrls(raw.advocateGalleryUrls),
     aboutPillars: normalizePillars(raw.aboutPillars),
     hideSampleSites: Boolean(raw.hideSampleSites),
+    activeMunicipalities: normalizeActiveMunicipalities(raw.activeMunicipalities),
   };
 }
 
@@ -381,6 +383,9 @@ export function useAdvocacyStore(
           typeof d.hide_sample_sites === 'boolean'
             ? d.hide_sample_sites
             : prev.hideSampleSites,
+        activeMunicipalities: Array.isArray(d.active_municipalities)
+          ? normalizeActiveMunicipalities(d.active_municipalities)
+          : prev.activeMunicipalities,
       }));
     }
 
@@ -798,6 +803,9 @@ export function useAdvocacyStore(
               typeof d.hide_sample_sites === 'boolean'
                 ? d.hide_sample_sites
                 : prev.hideSampleSites,
+            activeMunicipalities: Array.isArray(d.active_municipalities)
+              ? normalizeActiveMunicipalities(d.active_municipalities)
+              : prev.activeMunicipalities,
           }));
         }
       )
@@ -1567,6 +1575,11 @@ export function useAdvocacyStore(
       if (safePatch.aboutPillars !== undefined) {
         safePatch.aboutPillars = normalizePillars(safePatch.aboutPillars);
       }
+      if (safePatch.activeMunicipalities !== undefined) {
+        safePatch.activeMunicipalities = normalizeActiveMunicipalities(
+          safePatch.activeMunicipalities
+        );
+      }
 
       setSiteSettings((prev) => ({ ...prev, ...safePatch }));
 
@@ -1592,6 +1605,9 @@ export function useAdvocacyStore(
         if (safePatch.contactEmail !== undefined) dbPatch.contact_email = safePatch.contactEmail;
         if (safePatch.footerText !== undefined) dbPatch.footer_text = safePatch.footerText;
         if (safePatch.hideSampleSites !== undefined) dbPatch.hide_sample_sites = safePatch.hideSampleSites;
+        if (safePatch.activeMunicipalities !== undefined) {
+          dbPatch.active_municipalities = safePatch.activeMunicipalities;
+        }
 
         const { data: updatedRow, error } = await supabase
           .from('site_settings')
@@ -1601,6 +1617,18 @@ export function useAdvocacyStore(
           .maybeSingle();
 
         if (error) {
+          // Graceful fallback if DB hasn't run the new active_municipalities migration yet
+          if (isMissingColumnError(error) && 'active_municipalities' in dbPatch) {
+            delete dbPatch.active_municipalities;
+            if (Object.keys(dbPatch).length > 2) {
+              const { error: retryErr } = await supabase
+                .from('site_settings')
+                .update(dbPatch)
+                .eq('id', 1);
+              return !retryErr;
+            }
+            return true;
+          }
           if (safePatch.hideSampleSites !== undefined) {
             setSiteSettings((prev) => ({
               ...prev,
@@ -1615,6 +1643,9 @@ export function useAdvocacyStore(
             .from('site_settings')
             .upsert({ id: 1, ...dbPatch }, { onConflict: 'id' });
           if (upsertErr) {
+            if (isMissingColumnError(upsertErr) && 'active_municipalities' in dbPatch) {
+              return true;
+            }
             if (safePatch.hideSampleSites !== undefined) {
               setSiteSettings((prev) => ({
                 ...prev,

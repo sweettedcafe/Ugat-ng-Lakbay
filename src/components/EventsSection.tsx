@@ -9,6 +9,7 @@ interface EventsSectionProps {
   rsvps: RsvpRecord[];
   currentUser: UserProfile | null;
   joinedEventIds: Set<string>;
+  coverageLabel?: string;
   onSelectEventForRsvp: (event: DriveEvent) => void;
   onViewBadge: (rsvp: RsvpRecord) => void;
   onOpenEventChat: (eventId: string) => void;
@@ -22,6 +23,7 @@ export function EventsSection({
   rsvps,
   currentUser,
   joinedEventIds,
+  coverageLabel = 'Ilocos Sur',
   onSelectEventForRsvp,
   onViewBadge,
   onOpenEventChat,
@@ -52,10 +54,10 @@ export function EventsSection({
         <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
           <Calendar className="w-8 h-8 text-[#0F766E]/60 mx-auto mb-3" />
           <h3 className="font-display text-lg font-semibold text-[#1B4332]">
-            No upcoming drives posted yet
+            No upcoming drives posted in {coverageLabel} yet
           </h3>
           <p className="mt-1.5 text-sm text-slate-500 max-w-md mx-auto">
-            New coastal cleanups and tree-planting drives will appear here as soon as organizers publish them.
+            New coastal cleanups and tree-planting drives for {coverageLabel} will appear here as soon as organizers publish them.
           </p>
         </div>
       ) : (

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Bell, Check, Handshake, PlusSquare, Presentation, Shield } from 'lucide-react';
+import { Bell, Check, Handshake, MapPin, PlusSquare, Presentation, Shield } from 'lucide-react';
 import { AdminConsoleModal, AdminTab } from './components/AdminConsoleModal';
 import { AdvocateSection } from './components/AdvocateSection';
 import { AuthModal } from './components/AuthModal';
@@ -29,6 +29,14 @@ import { PriorityAreasSection } from './components/PriorityAreasSection';
 import { buildDrivePrefill, DrivePrefillData, PriorityArea } from './data/priorityAreas';
 import { IMPACT_SITES } from './data/seedData';
 import { useAdvocacyStore } from './hooks/useAdvocacyStore';
+import {
+  formatCoverageLocationLine,
+  formatCoverageName,
+  isCoverageRestricted,
+  isLocationActive,
+  isMunicipalityActive,
+  MUNICIPALITY_COORDS,
+} from './lib/coverage';
 import {
   BroadcastNotification,
   DriveEvent,
@@ -208,9 +216,51 @@ export default function App() {
     [myChatRooms]
   );
 
+  const activeMunicipalities = siteSettings.activeMunicipalities ?? [];
+  const coverageRestricted = isCoverageRestricted(activeMunicipalities);
+  const coverageLabel = useMemo(
+    () => formatCoverageName(activeMunicipalities),
+    [activeMunicipalities]
+  );
+  const coverageLocationLine = useMemo(
+    () => formatCoverageLocationLine(activeMunicipalities),
+    [activeMunicipalities]
+  );
+
+  const visibleEvents = useMemo(
+    () => events.filter((evt) => isMunicipalityActive(evt.municipality, activeMunicipalities)),
+    [events, activeMunicipalities]
+  );
+
   const visibleImpactSites = useMemo(
-    () => (siteSettings.hideSampleSites ? [] : IMPACT_SITES),
-    [siteSettings.hideSampleSites]
+    () =>
+      siteSettings.hideSampleSites
+        ? []
+        : IMPACT_SITES.filter((site) =>
+            isMunicipalityActive(site.municipality, activeMunicipalities)
+          ),
+    [siteSettings.hideSampleSites, activeMunicipalities]
+  );
+
+  const visibleLogs = useMemo(
+    () => logs.filter((entry) => isLocationActive(entry.location, activeMunicipalities, false)),
+    [logs, activeMunicipalities]
+  );
+
+  const visiblePublicProfiles = useMemo(
+    () =>
+      publicProfiles.filter((profile) =>
+        isMunicipalityActive(profile.municipality, activeMunicipalities)
+      ),
+    [publicProfiles, activeMunicipalities]
+  );
+
+  const visibleCommunityPosts = useMemo(
+    () =>
+      communityPosts.filter((post) =>
+        isLocationActive(post.location, activeMunicipalities, true)
+      ),
+    [communityPosts, activeMunicipalities]
   );
 
   const handleResetAppData = useCallback(
@@ -234,8 +284,8 @@ export default function App() {
 
   const handleOpenNextDriveRsvp = useCallback(() => {
     const nextOpen =
-      events.find((evt) => !evt.isCompleted && evt.spotsTaken < evt.totalSpots) ??
-      events[0] ??
+      visibleEvents.find((evt) => !evt.isCompleted && evt.spotsTaken < evt.totalSpots) ??
+      visibleEvents[0] ??
       null;
     if (nextOpen) {
       setSelectedEvent(nextOpen);
@@ -244,7 +294,7 @@ export default function App() {
     } else {
       document.getElementById('events')?.scrollIntoView({ behavior: 'smooth' });
     }
-  }, [events]);
+  }, [visibleEvents]);
 
   const handleSelectEventForRsvp = useCallback(
     (event: DriveEvent) => {
@@ -281,6 +331,29 @@ export default function App() {
       }
       setOrganizerModalOpen(true);
       notify(`Loaded ${area.name} coordinates and details into Create Drive.`);
+    },
+    [currentUser, notify]
+  );
+
+  const handleCreateDriveInMunicipality = useCallback(
+    (municipality: string) => {
+      const coords = MUNICIPALITY_COORDS[municipality] ?? { lat: 17.5747, lng: 120.3869 };
+      setDrivePrefill({
+        title: `${municipality} Community Drive`,
+        category: 'Coastal Cleanup',
+        municipality,
+        location: municipality,
+        assemblyPoint: `${municipality} Municipal Plaza / Barangay Hall`,
+        description: `Community-led environmental drive in ${municipality}, Ilocos Sur.`,
+        latitude: coords.lat,
+        longitude: coords.lng,
+      });
+      if (!currentUser) {
+        setAuthModalOpen(true);
+        notify(`Sign in with Google to launch a drive in ${municipality}.`);
+        return;
+      }
+      setOrganizerModalOpen(true);
     },
     [currentUser, notify]
   );
@@ -477,9 +550,9 @@ export default function App() {
       totalSeedlingsPlanted: metrics.seedlingsPlanted,
       totalVolunteers: metrics.activeVolunteers,
       completedDrives: metrics.drivesCompleted,
-      upcomingEventsCount: events.filter((evt) => !evt.isCompleted).length,
-      communityPostsCount: communityPosts.length,
-      upcomingEvents: events
+      upcomingEventsCount: visibleEvents.filter((evt) => !evt.isCompleted).length,
+      communityPostsCount: visibleCommunityPosts.length,
+      upcomingEvents: visibleEvents
         .filter((evt) => !evt.isCompleted)
         .slice(0, 6)
         .map((evt) => ({
@@ -491,7 +564,7 @@ export default function App() {
           isCompleted: Boolean(evt.isCompleted),
         })),
     }),
-    [siteSettings, activePage, metrics, events, communityPosts.length]
+    [siteSettings, activePage, metrics, visibleEvents, visibleCommunityPosts.length]
   );
 
   const activeBanner = liveAlert ?? (unreadNotificationsCount > 0 ? notifications[0] : null);
@@ -664,11 +737,11 @@ export default function App() {
 
         {activePage === 'community' ? (
           <CommunitySection
-            posts={communityPosts}
+            posts={visibleCommunityPosts}
             reactions={communityReactions}
             comments={communityComments}
             commentReactions={communityCommentReactions}
-            publicProfiles={publicProfiles}
+            publicProfiles={visiblePublicProfiles}
             currentUser={currentUser}
             selectedAuthorFilter={communityAuthorFilter}
             onBackHome={() => handleNavigate('home', '#top')}
@@ -687,6 +760,7 @@ export default function App() {
           <>
             <HeroSection
               settings={siteSettings}
+              coverageLocationLine={coverageLocationLine}
               onVolunteerNow={handleOpenNextDriveRsvp}
             />
 
@@ -735,6 +809,20 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => {
+                        setAdminInitialTab('coverage');
+                        setAdminModalOpen(true);
+                      }}
+                      className="min-h-[40px] px-4 py-1.5 rounded-xl bg-white hover:bg-[#ECFDF3] border border-[#1B4332]/25 text-[#1B4332] text-xs sm:text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <MapPin className="w-4 h-4 text-[#0F766E]" />
+                      <span>Coverage: {coverageLabel}</span>
+                    </button>
+                  )}
+
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => {
                         setAdminInitialTab('cms');
                         setAdminModalOpen(true);
                       }}
@@ -757,18 +845,21 @@ export default function App() {
 
             <ImpactDashboard
               metrics={metrics}
-              logs={logs}
-              events={events}
-              publicProfiles={publicProfiles}
+              logs={visibleLogs}
+              events={visibleEvents}
+              publicProfiles={visiblePublicProfiles}
               availableGroups={availableGroups}
+              coverageLabel={coverageLabel}
+              isCoverageRestricted={coverageRestricted}
               onOpenQuickLog={() => setQuickLogOpen(true)}
             />
 
             <EventsSection
-              events={events}
+              events={visibleEvents}
               rsvps={rsvps}
               currentUser={currentUser}
               joinedEventIds={joinedEventIds}
+              coverageLabel={coverageLabel}
               onSelectEventForRsvp={handleSelectEventForRsvp}
               onViewBadge={handleViewBadge}
               onOpenEventChat={handleOpenEventChat}
@@ -778,15 +869,25 @@ export default function App() {
             />
 
             <IlocosSurMapSection
-              events={events}
+              events={visibleEvents}
               sites={visibleImpactSites}
+              activeMunicipalities={activeMunicipalities}
+              coverageLabel={coverageLabel}
               onRsvpEvent={handleSelectEventForRsvp}
               onOpenEventChat={handleOpenEventChat}
             />
 
-            <PriorityAreasSection onCreateDriveFromArea={handleCreateDriveFromArea} />
+            <PriorityAreasSection
+              activeMunicipalities={activeMunicipalities}
+              coverageLabel={coverageLabel}
+              onCreateDriveFromArea={handleCreateDriveFromArea}
+              onCreateDriveInMunicipality={handleCreateDriveInMunicipality}
+            />
 
-            <ImpactSitesSection sites={visibleImpactSites} />
+            <ImpactSitesSection
+              sites={visibleImpactSites}
+              coverageLabel={coverageLabel}
+            />
 
             <AdvocateSection
               settings={siteSettings}
@@ -861,8 +962,9 @@ export default function App() {
 
       <OrganizerManagerModal
         isOpen={organizerModalOpen}
-        events={events}
+        events={visibleEvents}
         availableGroups={availableGroups}
+        activeMunicipalities={activeMunicipalities}
         currentUser={currentUser}
         prefill={drivePrefill}
         onClose={() => {
@@ -903,6 +1005,7 @@ export default function App() {
         isOpen={quickLogOpen}
         availableGroups={availableGroups}
         defaultGroupName={currentUser?.groupName ?? ''}
+        coverageLabel={coverageLabel}
         onClose={() => setQuickLogOpen(false)}
         onSave={async (input) => {
           const entry = await logQuickImpact(input);

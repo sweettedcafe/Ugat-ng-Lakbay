@@ -7,6 +7,7 @@ type FilterOption = 'All' | DriveCategory;
 
 interface ImpactSitesSectionProps {
   sites: ImpactSite[];
+  coverageLabel?: string;
 }
 
 const FILTER_OPTIONS: { label: string; value: FilterOption }[] = [
@@ -110,7 +111,10 @@ function BeforeAfterCardMedia({ site }: { site: ImpactSite }) {
   );
 }
 
-export function ImpactSitesSection({ sites }: ImpactSitesSectionProps) {
+export function ImpactSitesSection({
+  sites,
+  coverageLabel = 'Ilocos Sur',
+}: ImpactSitesSectionProps) {
   const [activeFilter, setActiveFilter] = useState<FilterOption>('All');
 
   const filteredSites =
@@ -133,7 +137,7 @@ export function ImpactSitesSection({ sites }: ImpactSitesSectionProps) {
               className="font-display text-2xl sm:text-3xl lg:text-4xl font-semibold tracking-tight text-[#1B4332]"
               style={{ textWrap: 'balance' }}
             >
-              Ilocos Sur impact sites
+              {coverageLabel} impact sites
             </h2>
             <p className="mt-2.5 text-sm sm:text-base text-slate-600 leading-relaxed">
               Every drive is documented from initial site condition to final tally. Drag across any photo to compare before and after restoration.
@@ -173,10 +177,10 @@ export function ImpactSitesSection({ sites }: ImpactSitesSectionProps) {
         {sites.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-slate-300 bg-[#F8FAFC] px-6 py-12 text-center">
             <h3 className="font-display text-lg font-semibold text-[#1B4332]">
-              No completed sites documented yet
+              No completed sites documented in {coverageLabel} yet
             </h3>
             <p className="mt-1.5 text-sm text-slate-500 max-w-md mx-auto">
-              Once our upcoming drives wrap up, before-and-after restoration photos and impact counts will be published here.
+              Once upcoming drives in {coverageLabel} wrap up, before-and-after restoration photos and impact counts will be published here.
             </p>
           </div>
         ) : filteredSites.length === 0 ? (

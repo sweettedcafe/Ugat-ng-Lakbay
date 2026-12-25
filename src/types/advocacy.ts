@@ -158,6 +158,8 @@ export interface SiteSettings {
   contactEmail: string;
   footerText: string;
   hideSampleSites: boolean;
+  /** Empty array means Whole Ilocos Sur (all 34 cities/municipalities) */
+  activeMunicipalities: string[];
 }
 
 export interface ResetAppDataOptions {

@@ -7,6 +7,7 @@ interface QuickImpactModalProps {
   isOpen: boolean;
   availableGroups: string[];
   defaultGroupName?: string;
+  coverageLabel?: string;
   onClose: () => void;
   onSave: (input: QuickImpactInput) => void;
 }
@@ -15,6 +16,7 @@ export function QuickImpactModal({
   isOpen,
   availableGroups,
   defaultGroupName = '',
+  coverageLabel = 'Ilocos Sur',
   onClose,
   onSave,
 }: QuickImpactModalProps) {
@@ -52,7 +54,7 @@ export function QuickImpactModal({
       groupChoice === '__custom__' ? customGroup.trim() : groupChoice.trim();
 
     onSave({
-      location: location.trim() || 'Ilocos Sur Community Drive',
+      location: location.trim() || `${coverageLabel} Community Drive`,
       trashKgAdded: trashNum,
       seedlingsAdded: seedlingsNum,
       volunteersAdded: volunteersNum,
@@ -120,7 +122,11 @@ export function QuickImpactModal({
               type="text"
               value={location}
               onChange={(e) => setLocation(e.target.value)}
-              placeholder="e.g., Brgy. Salomague Shore, Cabugao"
+              placeholder={
+                coverageLabel === 'Ilocos Sur'
+                  ? 'e.g., Brgy. Salomague Shore, Cabugao'
+                  : `e.g., Brgy. Bia-o, ${coverageLabel}`
+              }
               className="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-slate-900 text-sm focus:outline-none focus:border-[#0F766E] focus:ring-2 focus:ring-[#0F766E]/20"
             />
           </div>

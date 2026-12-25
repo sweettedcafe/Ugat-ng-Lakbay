@@ -5,12 +5,14 @@ import { Camera, CheckCircle2, MapPin, PlusCircle, Share2, Trash2, Users, X } fr
 import { ILOCOS_SUR_MUNICIPALITIES } from '../data/seedData';
 import { DrivePrefillData } from '../data/priorityAreas';
 import { CreateEventInput } from '../hooks/useAdvocacyStore';
+import { isCoverageRestricted, MUNICIPALITY_COORDS } from '../lib/coverage';
 import { DriveCategory, DriveEvent, UserProfile } from '../types/advocacy';
 
 interface OrganizerManagerModalProps {
   isOpen: boolean;
   events: DriveEvent[];
   availableGroups: string[];
+  activeMunicipalities?: string[];
   currentUser: UserProfile | null;
   prefill?: DrivePrefillData | null;
   onClose: () => void;
@@ -34,6 +36,7 @@ export function OrganizerManagerModal({
   isOpen,
   events,
   availableGroups,
+  activeMunicipalities = [],
   currentUser,
   prefill = null,
   onClose,
@@ -44,6 +47,22 @@ export function OrganizerManagerModal({
   onUploadImage,
   onNotify,
 }: OrganizerManagerModalProps) {
+  const coverageRestricted = isCoverageRestricted(activeMunicipalities);
+  const defaultMunicipality = coverageRestricted ? activeMunicipalities[0] : 'Vigan City';
+  const defaultCoords = MUNICIPALITY_COORDS[defaultMunicipality] ?? {
+    lat: 17.5747,
+    lng: 120.3869,
+    zoom: 12,
+  };
+  const selectableMunicipalities = coverageRestricted
+    ? Array.from(
+        new Set([
+          ...activeMunicipalities,
+          ...(prefill?.municipality ? [prefill.municipality] : []),
+        ])
+      )
+    : ILOCOS_SUR_MUNICIPALITIES;
+
   const [tab, setTab] = useState<'create' | 'complete' | 'manage'>('create');
   const [justCreated, setJustCreated] = useState<DriveEvent | null>(null);
 
@@ -52,14 +71,14 @@ export function OrganizerManagerModal({
   const [leadGroup, setLeadGroup] = useState('');
   const [isoDate, setIsoDate] = useState('2027-03-14');
   const [timeLabel, setTimeLabel] = useState('6:00 AM – 9:30 AM');
-  const [municipality, setMunicipality] = useState('Vigan City');
+  const [municipality, setMunicipality] = useState(defaultMunicipality);
   const [location, setLocation] = useState('');
   const [assemblyPoint, setAssemblyPoint] = useState('');
   const [totalSpots, setTotalSpots] = useState('50');
   const [description, setDescription] = useState('');
   const [pinCoords, setPinCoords] = useState<{ lat: number; lng: number }>({
-    lat: 17.5747,
-    lng: 120.3869,
+    lat: defaultCoords.lat,
+    lng: defaultCoords.lng,
   });
 
   const [selectedEventId, setSelectedEventId] = useState(events[0]?.id ?? '');
@@ -79,6 +98,8 @@ export function OrganizerManagerModal({
   const pickerLabelsRef = useRef<L.TileLayer | null>(null);
   const pickerInstanceRef = useRef<L.Map | null>(null);
 
+  const pickerMarkerRef = useRef<L.CircleMarker | null>(null);
+
   useEffect(() => {
     if (!isOpen) {
       setJustCreated(null);
@@ -94,28 +115,35 @@ export function OrganizerManagerModal({
       setAssemblyPoint(prefill.assemblyPoint);
       setDescription(prefill.description);
       setPinCoords({ lat: prefill.latitude, lng: prefill.longitude });
+    } else {
+      setMunicipality(defaultMunicipality);
+      setPinCoords({ lat: defaultCoords.lat, lng: defaultCoords.lng });
     }
     if (currentUser?.groupName && !leadGroup) {
       setLeadGroup(currentUser.groupName);
     }
-  }, [isOpen, prefill, currentUser?.groupName]);
+  }, [isOpen, prefill, currentUser?.groupName, defaultMunicipality, defaultCoords.lat, defaultCoords.lng]);
 
   useEffect(() => {
     if (!isOpen || tab !== 'create' || justCreated || !pickerMapRef.current) return;
 
+    const initialLat = prefill ? prefill.latitude : defaultCoords.lat;
+    const initialLng = prefill ? prefill.longitude : defaultCoords.lng;
+
     const map = L.map(pickerMapRef.current, {
-      center: [pinCoords.lat, pinCoords.lng],
-      zoom: prefill ? 14 : 11,
+      center: [initialLat, initialLng],
+      zoom: prefill ? 14 : coverageRestricted ? Math.max(defaultCoords.zoom, 12) : 11,
       scrollWheelZoom: false,
     });
 
-    const marker = L.circleMarker([pinCoords.lat, pinCoords.lng], {
+    const marker = L.circleMarker([initialLat, initialLng], {
       radius: 9,
       color: '#FFFFFF',
       weight: 2.5,
       fillColor: '#1B4332',
       fillOpacity: 1,
     }).addTo(map);
+    pickerMarkerRef.current = marker;
 
     map.on('click', (e: L.LeafletMouseEvent) => {
       const next = { lat: Number(e.latlng.lat.toFixed(5)), lng: Number(e.latlng.lng.toFixed(5)) };
@@ -129,10 +157,20 @@ export function OrganizerManagerModal({
     return () => {
       map.remove();
       pickerInstanceRef.current = null;
+      pickerMarkerRef.current = null;
       pickerLayerRef.current = null;
       pickerLabelsRef.current = null;
     };
-  }, [isOpen, tab, justCreated, prefill]);
+  }, [
+    isOpen,
+    tab,
+    justCreated,
+    prefill,
+    coverageRestricted,
+    defaultCoords.lat,
+    defaultCoords.lng,
+    defaultCoords.zoom,
+  ]);
 
   useEffect(() => {
     const map = pickerInstanceRef.current;
@@ -501,10 +539,21 @@ export function OrganizerManagerModal({
                 <label className="block text-xs font-medium text-slate-600 mb-1">Municipality</label>
                 <select
                   value={municipality}
-                  onChange={(e) => setMunicipality(e.target.value)}
+                  onChange={(e) => {
+                    const nextMun = e.target.value;
+                    setMunicipality(nextMun);
+                    const target = MUNICIPALITY_COORDS[nextMun];
+                    if (target) {
+                      setPinCoords({ lat: target.lat, lng: target.lng });
+                      pickerMarkerRef.current?.setLatLng([target.lat, target.lng]);
+                      pickerInstanceRef.current?.flyTo([target.lat, target.lng], target.zoom, {
+                        duration: 0.6,
+                      });
+                    }
+                  }}
                   className="w-full min-h-[44px] px-3.5 rounded-xl border border-slate-300 bg-white text-sm"
                 >
-                  {ILOCOS_SUR_MUNICIPALITIES.map((m) => (
+                  {selectableMunicipalities.map((m) => (
                     <option key={m} value={m}>
                       {m}
                     </option>

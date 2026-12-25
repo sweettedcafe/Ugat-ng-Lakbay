@@ -5,10 +5,15 @@ import { ImageWithFallback } from './ImageWithFallback';
 
 interface HeroSectionProps {
   settings: SiteSettings;
+  coverageLocationLine?: string;
   onVolunteerNow: () => void;
 }
 
-export function HeroSection({ settings, onVolunteerNow }: HeroSectionProps) {
+export function HeroSection({
+  settings,
+  coverageLocationLine = 'Ilocos Sur, Philippines',
+  onVolunteerNow,
+}: HeroSectionProps) {
   return (
     <section
       id="top"
@@ -17,8 +22,8 @@ export function HeroSection({ settings, onVolunteerNow }: HeroSectionProps) {
       <div className="absolute inset-0">
         <ImageWithFallback
           src={ASSETS.hero}
-          alt="Volunteers planting mangrove seedlings along the calm golden-hour shore of Ilocos Sur"
-          fallbackLabel="Ilocos Sur Coastal Mangrove Drive"
+          alt={`Volunteers planting mangrove seedlings along the calm golden-hour shore of ${coverageLocationLine}`}
+          fallbackLabel={`${coverageLocationLine} Coastal Mangrove Drive`}
           className="w-full h-full object-cover object-center"
         />
         <div
@@ -30,7 +35,7 @@ export function HeroSection({ settings, onVolunteerNow }: HeroSectionProps) {
       <div className="relative z-10 w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-24 pb-14 sm:pb-20 lg:py-24">
         <div className="max-w-2xl">
           <p className="text-xs sm:text-sm font-medium tracking-wide text-[#D8F3DC] mb-4">
-            Ilocos Sur, Philippines <span aria-hidden="true" className="mx-2 opacity-60">·</span> Coastal Cleanups &amp; Reforestation
+            {coverageLocationLine} <span aria-hidden="true" className="mx-2 opacity-60">·</span> Coastal Cleanups &amp; Reforestation
           </p>
 
           <h1

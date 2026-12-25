@@ -13,6 +13,10 @@ import {
   Waves,
   X,
 } from 'lucide-react';
+import {
+  getCoverageMapView,
+  isCoverageRestricted,
+} from '../lib/coverage';
 import { getGoogleMapsDirectionsUrl } from '../lib/supabase';
 import { DriveCategory, DriveEvent, ImpactSite } from '../types/advocacy';
 import { ImageWithFallback } from './ImageWithFallback';
@@ -39,6 +43,8 @@ interface MapPinItem {
 interface IlocosSurMapSectionProps {
   events: DriveEvent[];
   sites: ImpactSite[];
+  activeMunicipalities?: string[];
+  coverageLabel?: string;
   onRsvpEvent: (event: DriveEvent) => void;
   onOpenEventChat: (eventId: string) => void;
 }
@@ -117,6 +123,8 @@ function createPinIcon(category: DriveCategory, isCompleted: boolean, isSelected
 export function IlocosSurMapSection({
   events,
   sites,
+  activeMunicipalities = [],
+  coverageLabel = 'Ilocos Sur',
   onRsvpEvent,
   onOpenEventChat,
 }: IlocosSurMapSectionProps) {
@@ -183,9 +191,10 @@ export function IlocosSurMapSection({
   useEffect(() => {
     if (!mapContainerRef.current || mapInstanceRef.current) return;
 
+    const initialView = getCoverageMapView(activeMunicipalities);
     const map = L.map(mapContainerRef.current, {
-      center: [17.56, 120.39],
-      zoom: 10,
+      center: initialView.center,
+      zoom: initialView.zoom,
       scrollWheelZoom: false,
       zoomControl: false,
     });
@@ -279,6 +288,28 @@ export function IlocosSurMapSection({
     });
   }, [pins, selectedPin?.id]);
 
+  // Refocus map whenever admin changes coverage areas
+  const activeCoverageKey = activeMunicipalities.join('|');
+  useEffect(() => {
+    const map = mapInstanceRef.current;
+    if (!map) return;
+
+    const restricted = isCoverageRestricted(activeMunicipalities);
+    if (pins.length > 0 && restricted) {
+      const bounds = L.latLngBounds(pins.map((p) => [p.latitude, p.longitude] as [number, number]));
+      map.flyToBounds(bounds, { padding: [56, 56], maxZoom: 13, duration: 0.7 });
+      return;
+    }
+
+    const view = getCoverageMapView(activeMunicipalities);
+    if (view.points.length > 1) {
+      const bounds = L.latLngBounds(view.points);
+      map.flyToBounds(bounds, { padding: [56, 56], maxZoom: 12, duration: 0.7 });
+    } else {
+      map.flyTo(view.center, view.zoom, { duration: 0.7 });
+    }
+  }, [activeCoverageKey]);
+
   const handleSelectFromList = (pin: MapPinItem) => {
     setSelectedPin(pin);
     setPreviewStage('after');
@@ -289,9 +320,14 @@ export function IlocosSurMapSection({
 
   const handleFitAllPins = () => {
     const map = mapInstanceRef.current;
-    if (!map || pins.length === 0) return;
+    if (!map) return;
+    if (pins.length === 0) {
+      const view = getCoverageMapView(activeMunicipalities);
+      map.flyTo(view.center, view.zoom, { duration: 0.7 });
+      return;
+    }
     const bounds = L.latLngBounds(pins.map((p) => [p.latitude, p.longitude] as [number, number]));
-    map.flyToBounds(bounds, { padding: [56, 56], maxZoom: 12, duration: 0.7 });
+    map.flyToBounds(bounds, { padding: [56, 56], maxZoom: 13, duration: 0.7 });
   };
 
   const activePreviewImage =
@@ -314,10 +350,10 @@ export function IlocosSurMapSection({
             className="font-display text-2xl sm:text-3xl lg:text-4xl font-semibold tracking-tight text-[#1B4332]"
             style={{ textWrap: 'balance' }}
           >
-            Explore Ilocos Sur on the map
+            Explore {coverageLabel} on the map
           </h2>
           <p className="mt-2 text-sm sm:text-base text-slate-600 leading-relaxed">
-            Switch between modern, free satellite, and street views. Pick any site to fly across the coastline and get turn-by-turn directions.{' '}
+            Switch between modern, free satellite, and street views. Pick any site in {coverageLabel} to fly across the area and get turn-by-turn directions.{' '}
             <a
               href="#suggested-areas"
               className="font-semibold text-[#0F766E] hover:text-[#1B4332] underline underline-offset-2"
@@ -367,12 +403,11 @@ export function IlocosSurMapSection({
             </div>
             <button
               type="button"
-              disabled={pins.length === 0}
               onClick={handleFitAllPins}
-              className="min-h-[34px] px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-[#ECFDF3] disabled:opacity-45 disabled:cursor-not-allowed text-[11px] font-semibold text-[#1B4332] inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
+              className="min-h-[34px] px-2.5 rounded-lg border border-slate-200 bg-white hover:bg-[#ECFDF3] text-[11px] font-semibold text-[#1B4332] inline-flex items-center gap-1 transition-colors cursor-pointer whitespace-nowrap"
             >
               <Maximize2 className="w-3 h-3" />
-              <span>Fit All</span>
+              <span>{pins.length === 0 ? 'Center Area' : 'Fit All'}</span>
             </button>
           </div>
 
@@ -380,9 +415,11 @@ export function IlocosSurMapSection({
             {pins.length === 0 ? (
               <div className="px-5 py-10 text-center">
                 <MapPin className="w-6 h-6 text-slate-300 mx-auto mb-2" />
-                <p className="text-sm font-medium text-slate-600">No locations pinned yet</p>
+                <p className="text-sm font-medium text-slate-600">
+                  No locations pinned in {coverageLabel} yet
+                </p>
                 <p className="text-xs text-slate-400 mt-1">
-                  Drives and completed sites will appear on the map once published.
+                  Drives and completed sites in {coverageLabel} will appear here once published.
                 </p>
               </div>
             ) : (
@@ -437,7 +474,7 @@ export function IlocosSurMapSection({
           <div
             ref={mapContainerRef}
             className="w-full h-full min-h-[430px] sm:min-h-[500px] z-0"
-            aria-label="Interactive Ilocos Sur coastal cleanup and tree planting map"
+            aria-label={`Interactive ${coverageLabel} coastal cleanup and tree planting map`}
           />
 
           {/* Top-right floating Basemap Switcher */}

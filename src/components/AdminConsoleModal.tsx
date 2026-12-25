@@ -6,14 +6,23 @@ import {
   ImagePlus,
   Loader2,
   Mail,
+  MapPin,
   Plus,
   RotateCcw,
   Save,
+  Search,
   ShieldCheck,
   Trash2,
   X,
 } from 'lucide-react';
+import { ILOCOS_SUR_PRIORITY_AREAS } from '../data/priorityAreas';
 import { ASSETS, INITIAL_SITE_SETTINGS } from '../data/seedData';
+import {
+  formatCoverageLocationLine,
+  formatCoverageName,
+  ILOCOS_SUR_LGUS,
+  normalizeActiveMunicipalities,
+} from '../lib/coverage';
 import { isSafeImageSrc, isValidEmail } from '../lib/supabase';
 import {
   BroadcastNotification,
@@ -27,7 +36,7 @@ import {
 } from '../types/advocacy';
 import { ImageWithFallback } from './ImageWithFallback';
 
-export type AdminTab = 'cms' | 'about' | 'inquiries' | 'broadcast' | 'drives' | 'roles' | 'reset';
+export type AdminTab = 'coverage' | 'cms' | 'about' | 'inquiries' | 'broadcast' | 'drives' | 'roles' | 'reset';
 
 interface AdminConsoleModalProps {
   isOpen: boolean;
@@ -90,6 +99,11 @@ export function AdminConsoleModal({
   const [uploadingPortrait, setUploadingPortrait] = useState(false);
   const [uploadingGallery, setUploadingGallery] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [coverageMode, setCoverageMode] = useState<'all' | 'custom'>(() =>
+    settings.activeMunicipalities.length > 0 ? 'custom' : 'all'
+  );
+  const [coverageDraft, setCoverageDraft] = useState<string[]>(settings.activeMunicipalities);
+  const [coverageSearch, setCoverageSearch] = useState('');
   const [pushTitle, setPushTitle] = useState('');
   const [pushBody, setPushBody] = useState('');
   const [search, setSearch] = useState('');
@@ -113,6 +127,9 @@ export function AdminConsoleModal({
   useEffect(() => {
     if (isOpen && !wasOpenRef.current) {
       setForm(settings);
+      setCoverageDraft(settings.activeMunicipalities);
+      setCoverageMode(settings.activeMunicipalities.length > 0 ? 'custom' : 'all');
+      setCoverageSearch('');
       setTab(initialTab);
       setResetConfirmText('');
       setResetError(null);
@@ -128,6 +145,57 @@ export function AdminConsoleModal({
   }, [isOpen, settings, initialTab]);
 
   if (!isOpen || currentUser?.role !== 'admin') return null;
+
+  const effectiveDraft = coverageMode === 'all' ? [] : coverageDraft;
+  const previewCoverageName = formatCoverageName(effectiveDraft);
+  const previewCoverageLine = formatCoverageLocationLine(effectiveDraft);
+  const filteredLgus = ILOCOS_SUR_LGUS.filter((name) =>
+    name.toLowerCase().includes(coverageSearch.trim().toLowerCase())
+  );
+  const priorityCountByMuni = new Map<string, number>();
+  for (const area of ILOCOS_SUR_PRIORITY_AREAS) {
+    priorityCountByMuni.set(
+      area.municipality,
+      (priorityCountByMuni.get(area.municipality) ?? 0) + 1
+    );
+  }
+
+  const toggleCoverageMuni = (name: string) => {
+    setCoverageMode('custom');
+    setCoverageDraft((prev) => {
+      const exists = prev.includes(name);
+      const next = exists ? prev.filter((item) => item !== name) : [...prev, name];
+      if (next.length >= ILOCOS_SUR_LGUS.length) {
+        setCoverageMode('all');
+        return [];
+      }
+      return next.sort((a, b) => a.localeCompare(b));
+    });
+  };
+
+  const handleSaveCoverage = async (e: FormEvent) => {
+    e.preventDefault();
+    if (coverageMode === 'custom' && coverageDraft.length === 0) {
+      onNotify('Select at least one municipality/city, or choose Select All (Whole Ilocos Sur).');
+      return;
+    }
+    const nextList =
+      coverageMode === 'all' ? [] : normalizeActiveMunicipalities(coverageDraft);
+    setSaving(true);
+    const ok = await onSaveSettings({ activeMunicipalities: nextList });
+    setSaving(false);
+    if (ok) {
+      setCoverageDraft(nextList);
+      setCoverageMode(nextList.length === 0 ? 'all' : 'custom');
+      onNotify(
+        nextList.length === 0
+          ? 'Coverage updated to Whole Ilocos Sur (all 34 areas).'
+          : `Coverage filtered to ${formatCoverageName(nextList)}.`
+      );
+    } else {
+      onNotify('Could not save coverage filter. Please try again.');
+    }
+  };
 
   const filteredUsers = users.filter(
     (u) =>
@@ -337,6 +405,7 @@ export function AdminConsoleModal({
   };
 
   const tabs: { key: AdminTab; label: string; badge?: number; danger?: boolean }[] = [
+    { key: 'coverage', label: 'Coverage Areas' },
     { key: 'cms', label: 'CMS & Social' },
     { key: 'about', label: 'About Advocate' },
     { key: 'inquiries', label: 'Inquiries', badge: newInquiriesCount },
@@ -412,6 +481,186 @@ export function AdminConsoleModal({
             ))}
           </div>
         </div>
+
+        {tab === 'coverage' && (
+          <form onSubmit={handleSaveCoverage} className="p-6 space-y-5">
+            <div className="rounded-xl border border-[#D8F3DC] bg-[#ECFDF3]/75 p-4 space-y-2">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div>
+                  <p className="text-sm font-semibold text-[#1B4332] flex items-center gap-1.5">
+                    <MapPin className="w-4 h-4 text-[#0F766E]" />
+                    <span>Supported Area Filter</span>
+                  </p>
+                  <p className="text-xs text-slate-600 mt-1 leading-relaxed max-w-xl">
+                    Choose one, several, or all cities and municipalities in Ilocos Sur. The entire app — including drives, measured progress, maps, priority barangays, and completed sites — automatically filters and updates its headings to match.
+                  </p>
+                </div>
+                <span className="text-xs font-semibold text-[#1B4332] tabular-nums whitespace-nowrap">
+                  {coverageMode === 'all'
+                    ? 'All 34 areas active'
+                    : `${coverageDraft.length} of ${ILOCOS_SUR_LGUS.length} selected`}
+                </span>
+              </div>
+
+              <div className="pt-2 border-t border-[#1B4332]/10 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-xs text-slate-700">
+                <p>
+                  <span className="text-slate-500">Hero location:</span>{' '}
+                  <strong className="font-semibold text-[#1B4332]">{previewCoverageLine}</strong>
+                </p>
+                <p>
+                  <span className="text-slate-500">Map title:</span>{' '}
+                  <strong className="font-semibold text-[#1B4332]">
+                    Explore {previewCoverageName} on the map
+                  </strong>
+                </p>
+                <p>
+                  <span className="text-slate-500">Completed sites:</span>{' '}
+                  <strong className="font-semibold text-[#1B4332]">
+                    {previewCoverageName} impact sites
+                  </strong>
+                </p>
+                <p>
+                  <span className="text-slate-500">Impact heading:</span>{' '}
+                  <strong className="font-semibold text-[#1B4332]">
+                    Our {previewCoverageName} impact so far
+                  </strong>
+                </p>
+              </div>
+            </div>
+
+            {/* Quick Presets */}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setCoverageMode('custom');
+                  setCoverageDraft(['Santa Maria']);
+                }}
+                className={`min-h-[38px] px-3.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                  coverageMode === 'custom' &&
+                  coverageDraft.length === 1 &&
+                  coverageDraft[0] === 'Santa Maria'
+                    ? 'bg-[#0F766E] text-white border-[#0F766E]'
+                    : 'bg-white text-[#1B4332] border-[#1B4332]/25 hover:bg-[#ECFDF3]'
+                }`}
+              >
+                Start in Santa Maria Only
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setCoverageMode('all');
+                  setCoverageDraft([]);
+                }}
+                className={`min-h-[38px] px-3.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer whitespace-nowrap ${
+                  coverageMode === 'all'
+                    ? 'bg-[#1B4332] text-white border-[#1B4332]'
+                    : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'
+                }`}
+              >
+                Select All (Whole Ilocos Sur)
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setCoverageMode('custom');
+                  setCoverageDraft([]);
+                }}
+                className="min-h-[38px] px-3 rounded-lg text-xs font-medium text-slate-600 border border-slate-200 hover:bg-slate-50 cursor-pointer whitespace-nowrap"
+              >
+                Clear Selection
+              </button>
+            </div>
+
+            {/* Search */}
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={coverageSearch}
+                onChange={(e) => setCoverageSearch(e.target.value)}
+                placeholder="Search city or municipality (e.g., Santa Maria, Narvacan, Vigan)..."
+                className="w-full min-h-[42px] pl-10 pr-3.5 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-[#0F766E]/25 focus:border-[#0F766E]"
+              />
+            </div>
+
+            {/* Checkbox Grid */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-[320px] overflow-y-auto pr-1">
+              {filteredLgus.map((lgu) => {
+                const isChecked =
+                  coverageMode === 'all' || coverageDraft.includes(lgu);
+                const mappedCount = priorityCountByMuni.get(lgu) ?? 0;
+                return (
+                  <label
+                    key={lgu}
+                    className={`min-h-[44px] px-3 py-2 rounded-xl border flex items-center gap-2.5 cursor-pointer transition-colors ${
+                      isChecked
+                        ? 'border-[#0F766E]/50 bg-[#ECFDF3]/70 text-[#1B4332]'
+                        : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={isChecked}
+                      onChange={() => {
+                        if (coverageMode === 'all') {
+                          // Unchecking one from All switches to custom selection of the remaining 33
+                          setCoverageMode('custom');
+                          setCoverageDraft(
+                            ILOCOS_SUR_LGUS.filter((item) => item !== lgu)
+                          );
+                        } else {
+                          toggleCoverageMuni(lgu);
+                        }
+                      }}
+                      className="h-4 w-4 accent-[#1B4332] shrink-0"
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-xs sm:text-sm font-medium truncate">
+                        {lgu}
+                      </span>
+                      {mappedCount > 0 && (
+                        <span className="block text-[11px] text-[#0F766E]">
+                          {mappedCount} mapped barangay{mappedCount === 1 ? '' : 's'}
+                        </span>
+                      )}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+
+            {coverageMode === 'custom' && coverageDraft.length > 0 && (
+              <p className="text-xs text-slate-600 leading-relaxed">
+                Selected:{' '}
+                <strong className="font-semibold text-[#1B4332]">
+                  {coverageDraft.join(', ')}
+                </strong>
+              </p>
+            )}
+
+            {coverageMode === 'custom' && coverageDraft.length === 0 && (
+              <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-3.5 py-2.5">
+                Pick at least one municipality/city above, or click Select All (Whole Ilocos Sur).
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={saving || (coverageMode === 'custom' && coverageDraft.length === 0)}
+              className="w-full min-h-[48px] rounded-xl bg-[#1B4332] hover:bg-[#122E22] disabled:opacity-55 text-white text-sm font-semibold inline-flex items-center justify-center gap-2 cursor-pointer"
+            >
+              {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+              <span>
+                {coverageMode === 'all'
+                  ? 'Save Coverage: Whole Ilocos Sur'
+                  : `Save Coverage: ${previewCoverageName}`}
+              </span>
+            </button>
+          </form>
+        )}
 
         {tab === 'cms' && (
           <form onSubmit={handleSaveCms} className="p-6 space-y-3.5">
